@@ -182,19 +182,17 @@ jobs:
           curl -fL -o forge-installer.jar \
             https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar
           mkdir -p build/forge-client
-          OK=0
-          for attempt in 1 2 3; do
-            if java -jar forge-installer.jar --installClient build/forge-client > forge-client-install.log 2>&1; then
-              OK=1; echo "forge client install OK on attempt $attempt"; break
-            fi
-            echo "::error title=forge install attempt failed::attempt $attempt"
-            grep -iE "exception|caused by|error|failed|timeout|reset|denied|unable" forge-client-install.log | head -12 | while IFS= read -r l; do echo "::error title=forge-install::$(echo "$l" | cut -c1-300)"; done
-            grep -A6 -m1 -iE "exception" forge-client-install.log | while IFS= read -r l; do echo "::error title=forge-install-exc::$(echo "$l" | cut -c1-300)"; done
-          done
-          if [ "$OK" != 1 ]; then
-            tail -n 15 forge-client-install.log | while IFS= read -r l; do echo "::error title=forge-install-tail::$(echo "$l" | cut -c1-300)"; done
-            exit 1
+          export DISPLAY=:99
+          Xvfb :99 -screen 0 1280x720x24 > xvfb.log 2>&1 &
+          sleep 2
+          if java -jar forge-installer.jar --installClient build/forge-client > forge-client-install.log 2>&1; then
+            echo "::notice title=forge installClient::OK"
+          else
+            echo "::error title=forge installClient failed::run_client fallback downloader will populate libraries/"
+            grep -B5 -A2 -m2 "error during installation" forge-client-install.log | head -30 | while IFS= read -r l; do echo "::error title=forge-install-ctx::$(echo "$l" | cut -c1-300)"; done
           fi
+          ls build/forge-client 2>/dev/null | head -5 | while IFS= read -r l; do echo "::notice title=forge-client-ls::$l"; done
+          true
           echo "--- forge-client top ---"; ls build/forge-client
           echo "--- libraries count ---"; find build/forge-client/libraries -name "*.jar" | wc -l
           find build/forge-client/libraries -name "*.json" | head -10

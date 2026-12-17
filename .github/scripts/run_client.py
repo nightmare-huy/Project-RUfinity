@@ -83,6 +83,98 @@ def download_assets(game_dir: pathlib.Path):
     print("assets done", flush=True)
 
 
+def maven_path(coord):
+    parts = coord.split(":")
+    group, artifact, version = parts[0], parts[1], parts[2]
+    classifier = parts[3] if len(parts) > 3 else None
+    fname = f"{artifact}-{version}" + (f"-{classifier}" if classifier else "") + ".jar"
+    return f"{group.replace('.', '/')}/{artifact}/{version}/{fname}", fname
+
+
+def fallback_download_libraries(forge_dir: pathlib.Path, game_dir: pathlib.Path):
+    """Populate libraries/ from Forge + Mojang version jsons (launcher-style)."""
+    import zipfile as _zip
+    libs_dir = forge_dir / "libraries"
+    libs_dir.mkdir(parents=True, exist_ok=True)
+    installer_url = ("https://maven.minecraftforge.net/net/minecraftforge/forge/"
+                     "1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar")
+    print(f"fallback: downloading forge installer jar for version.json: {installer_url}", flush=True)
+    data = fetch(installer_url)
+    ann("notice", "fallback installer jar", f"{len(data)} bytes")
+    import io
+    zf = _zip.ZipFile(io.BytesIO(data))
+    vname = next((n for n in zf.namelist() if n.endswith("version.json")), None)
+    if not vname:
+        ann("error", "fallback version.json", f"not found in installer jar; entries={zf.namelist()[:20]}")
+        return
+    vdata = json.loads(zf.read(vname))
+    dest_dir = libs_dir / "net/minecraftforge/forge/1.20.1-47.4.10"
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    (dest_dir / "forge-1.20.1-47.4.10-client.json").write_text(
+        json.dumps(vdata), encoding="utf-8")
+    libraries = list(vdata.get("libraries", []))
+    # vanilla libraries/args are inherited; our direct launch uses forge json
+    # arguments, but vanilla lib jars (assets handled separately) may be
+    # referenced only via inheritsFrom -> also fetch vanilla json libraries.
+    inherits = vdata.get("inheritsFrom")
+    if inherits:
+        manifest = json.loads(fetch(
+            "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
+        ver = next(v for v in manifest["versions"] if v["id"] == inherits)
+        vvanilla = json.loads(fetch(ver["url"]))
+        libraries += list(vvanilla.get("libraries", []))
+        ann("notice", "fallback vanilla inherits", f"{inherits}: +{len(vvanilla.get('libraries', []))} libs")
+    natives_dir = game_dir / "natives"
+    natives_dir.mkdir(parents=True, exist_ok=True)
+    total = 0
+    for lib in libraries:
+        name = lib.get("name", "")
+        if not name:
+            continue
+        downloads = lib.get("downloads", {}) or {}
+        art = downloads.get("artifact") or {}
+        url = art.get("url")
+        if not url:
+            rel, _ = maven_path(name)
+            if name.startswith("net.minecraft:"):
+                url = f"https://maven.minecraftforge.net/{rel}"
+            elif name.startswith(("com.mojang:", "io.netty:", "org.lwjgl")):
+                url = f"https://libraries.minecraft.net/{rel}"
+            else:
+                url = f"https://repo1.maven.org/maven2/{rel}"
+        rel, fname = maven_path(name)
+        dest = libs_dir / rel
+        if not (dest.exists() and dest.stat().st_size == art.get("size", -1)):
+            try:
+                fetch(url, dest)
+                total += 1
+            except Exception as e:  # noqa: BLE001
+                ann("warning", "lib download failed", f"{name} {url}: {e}")
+        # natives (linux): download classifier jar and extract shared libs
+        classifiers = (downloads.get("classifiers") or {})
+        nat = classifiers.get("natives-linux")
+        if nat and name.startswith("org.lwjgl"):
+            nrel, _ = maven_path(name.rsplit(":", 1)[0] + ":natives-linux") \
+                if name.count(":") == 2 else (None, None)
+            if nrel:
+                ndest = libs_dir / nrel
+                if not ndest.exists():
+                    try:
+                        fetch(nat["url"], ndest)
+                    except Exception:
+                        pass
+                if ndest.exists():
+                    try:
+                        with _zip.ZipFile(ndest) as nz:
+                            for entry in nz.namelist():
+                                if entry.endswith((".so", ".dylib")):
+                                    out = natives_dir / pathlib.Path(entry).name
+                                    out.write_bytes(nz.read(entry))
+                    except Exception:
+                        pass
+    ann("notice", "fallback libraries", f"downloaded {total} new jars")
+
+
 def rule_allows(entry):
     rules = entry.get("rules")
     if not rules:
@@ -110,16 +202,17 @@ def main() -> int:
     forge_dir = pathlib.Path(args.forge_dir)
     game_dir = pathlib.Path(args.game_dir).resolve()
     libs_dir = forge_dir / "libraries"
-    if not libs_dir.exists():
-        ann("error", "forge libraries missing", f"{libs_dir} not found")
-        print(f"FAIL: {libs_dir} not found; forge dir listing:")
-        for p in sorted(forge_dir.rglob("*"))[:40]:
-            print("  ", p)
-        return 1
+    libs_dir.mkdir(parents=True, exist_ok=True)
 
-    # version json produced by the Forge installer
+    # version json produced by the Forge installer (or our fallback)
     cands = [p for p in libs_dir.rglob("*.json")
              if "forge" in p.name and "1.20.1" in str(p)]
+    if not cands:
+        print("no version json from installer - using fallback downloader", flush=True)
+        ann("notice", "fallback downloader", "installer produced no version json")
+        fallback_download_libraries(forge_dir, game_dir)
+        cands = [p for p in libs_dir.rglob("*.json")
+                 if "forge" in p.name and "1.20.1" in str(p)]
     if not cands:
         cands = sorted(libs_dir.rglob("*.json"))
     if not cands:
