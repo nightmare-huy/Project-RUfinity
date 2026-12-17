@@ -195,6 +195,19 @@ jobs:
           PRISM_DIR="$PWD/prism-data"
           mkdir -p "$PRISM_DIR"
           BIN="$PWD/squashfs-root/AppRun"
+          # Seed Prism config BEFORE first run: JavaPath avoids the first-run
+          # Java wizard blocking --launch in a GUI dialog nobody can click.
+          mkdir -p "$PRISM_DIR/logs"
+          cat > "$PRISM_DIR/prismlauncher.cfg" <<'EOF'
+          [General]
+          JavaPath=/usr/lib/jvm/java-17-openjdk-amd64/bin/java
+          JavaArchitecture=64
+          JavaVersion=17
+          OverrideJavaLocation=true
+          ShowConsole=true
+          AutoCloseConsole=false
+          EOF
+          cat "$PRISM_DIR/prismlauncher.cfg"
           # Prism scans /usr/lib/jvm for Java; setup-java puts Temurin elsewhere.
           java -version 2>&1 | head -1 | sed 's/^/::notice title=java-version::/' || true
           echo "::notice title=JAVA_HOME::${JAVA_HOME:-unset}"
@@ -242,6 +255,9 @@ jobs:
               echo "::error title=prism exited early::iter $i"
               grep -iE "error|failed|exception|unable|java|launch|instance" prism-launch.log 2>/dev/null | head -15 | while IFS= read -r l; do echo "::error title=prism-launch::$(echo "$l" | cut -c1-300)"; done
               tail -n 10 prism-launch.log 2>/dev/null | while IFS= read -r l; do echo "::error title=prism-launch-tail::$(echo "$l" | cut -c1-300)"; done
+              PLOG="$(ls -t prism-data/logs/*.log 2>/dev/null | head -n1)"
+              echo "::error title=prism own log::${PLOG:-none}"
+              [ -n "$PLOG" ] && grep -iE "error|failed|launch|instance|java|download|exception" "$PLOG" 2>/dev/null | head -15 | while IFS= read -r l; do echo "::error title=prism-log::$(echo "$l" | cut -c1-300)"; done
               break
             fi
           done
@@ -276,6 +292,11 @@ jobs:
             grep -iE "error|failed|exception|unable|java|launch|instance|download" prism-launch.log 2>/dev/null | head -15 | while IFS= read -r l; do
               echo "::error title=prism-launch::$(echo "$l" | cut -c1-300)"
             done
+            PLOG="$(ls -t prism-data/logs/*.log 2>/dev/null | head -n1)"
+            echo "::error title=prism own log::${PLOG:-none}"
+            [ -n "$PLOG" ] && grep -iE "error|failed|launch|instance|java|download|exception" "$PLOG" 2>/dev/null | head -20 | while IFS= read -r l; do
+              echo "::error title=prism-log::$(echo "$l" | cut -c1-300)"
+            done
           fi
           python3 .github/scripts/check_client_log.py \
             --log "$LOG" \
@@ -298,3 +319,5 @@ jobs:
             prism-help.txt
             prism-data/instances/*/minecraft/logs/latest.log
             prism-data/instances/*/minecraft/crash-reports/*.txt
+            prism-data/logs/*.log
+            prism-data/prismlauncher.cfg
