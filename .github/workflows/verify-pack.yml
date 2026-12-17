@@ -84,9 +84,14 @@ jobs:
           java -jar forge-installer.jar --installServer server
           ls server
 
+      - name: Probe mod sources (diagnostics)
+        run: |
+          python3 -u .github/scripts/fetch_mods.py --probe 2>&1 | tee fetch-mods.log || true
+
       - name: Install mods, quests and RU pack
         run: |
-          python3 .github/scripts/fetch_mods.py --out server/mods
+          set -o pipefail
+          python3 -u .github/scripts/fetch_mods.py --out server/mods 2>&1 | tee -a fetch-mods.log
           mkdir -p server/config/ftbquests
           cp -r upstream/config/ftbquests/quests server/config/ftbquests/quests
           mkdir -p server/resourcepacks/ProjectInfinityRU

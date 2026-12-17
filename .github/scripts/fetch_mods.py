@@ -68,11 +68,41 @@ def pick_version(versions, prefer_prefix):
     return cands[0]
 
 
+PROBE_URLS = [
+    "https://api.modrinth.com/v2/project/ftb-quests",
+    "https://api.modrinth.com/v2/project/ftb-library",
+    "https://api.modrinth.com/v2/project/ftb-teams",
+    "https://api.modrinth.com/v2/project/architectury",
+    "https://api.modrinth.com/v2/search?query=FTB%20Quests&limit=5",
+    "https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests-forge-mc1.20.1/maven-metadata.xml",
+    "https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests/maven-metadata.xml",
+    "https://maven.ftb.dev/releases/dev/ftb/mods/ftb-library-forge-mc1.20.1/maven-metadata.xml",
+]
+
+
+def probe() -> int:
+    """Print HTTP status + body snippet for candidate mod-source URLs."""
+    for url in PROBE_URLS:
+        proc = subprocess.run(
+            ["curl", "-sS", "-A", UA, "-w", "\nHTTP:%{http_code}", url],
+            capture_output=True, text=True, timeout=120)
+        body = (proc.stdout or "")[:600].replace("\n", "\\n")
+        err = (proc.stderr or "").strip()[:200]
+        print(f"PROBE {url}\n  exit={proc.returncode} err={err!r}\n  body[:600]={body!r}",
+              flush=True)
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", required=True)
+    ap.add_argument("--out", default="mods")
     ap.add_argument("--mc-version", default="1.20.1")
+    ap.add_argument("--probe", action="store_true",
+                    help="only probe candidate mod-source URLs and exit")
     args = ap.parse_args()
+
+    if args.probe:
+        return probe()
 
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
