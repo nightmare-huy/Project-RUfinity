@@ -83,7 +83,7 @@ jobs:
       - name: Install Forge 1.20.1 dedicated server
         run: |
           curl -fL -o forge-installer.jar \
-            https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.2.0/forge-1.20.1-47.2.0-installer.jar
+            https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar
           java -jar forge-installer.jar --installServer server
           ls server
 
@@ -221,6 +221,11 @@ jobs:
               sleep 30
               break
             fi
+            if [ -n "$LOG" ] && grep -qE "ModLoadingException|Missing or unsupported mandatory dependencies|Failed to create mod instance" "$LOG"; then
+              echo "fatal mod-loading error seen at iter $i, stopping early"
+              grep -E "ModLoadingException|Missing or unsupported|ModSorter" "$LOG" | head -5 || true
+              break
+            fi
             if [ $((i % 6)) = 0 ] && [ -n "$LOG" ]; then
               echo "--- iter $i log tail ---"; tail -n 5 "$LOG" || true
             fi
@@ -249,8 +254,17 @@ jobs:
 
       - name: Verify client boot, RUCHECK values and screenshots
         run: |
-          LOG="$(find prism-data/instances -path '*/minecraft/logs/latest.log' 2>/dev/null | head -n1)"
+          LOG="$(find prism-data -name latest.log 2>/dev/null | head -n1)"
           echo "client log: $LOG"
+          if [ -z "$LOG" ]; then
+            echo "::error title=client log not found::no latest.log under prism-data; instance tree:"
+            find prism-data/instances -maxdepth 3 2>/dev/null | head -30 || true
+            echo "--- prism-launch.log tail ---"
+            tail -n 30 prism-launch.log 2>/dev/null || true
+            tail -n 5 prism-launch.log 2>/dev/null | while IFS= read -r l; do
+              echo "::error title=prism-launch::$(echo "$l" | cut -c1-300)"
+            done
+          fi
           python3 .github/scripts/check_client_log.py \
             --log "$LOG" \
             --pack-ru assets/ftbquests/lang/ru_ru.json \

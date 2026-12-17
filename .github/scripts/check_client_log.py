@@ -47,8 +47,11 @@ def main() -> int:
 
     failures = []
     log_path = pathlib.Path(args.log)
-    if not log_path.exists():
+    if not args.log or not log_path.exists():
         print(f"FAIL: client log not found: {log_path}")
+        ann("error", "client log missing",
+            f"latest.log not found at {log_path!r}; client likely never launched "
+            f"(see prism-launch.log in artifacts / launch step output)")
         return 1
     log = log_path.read_text(encoding="utf-8", errors="replace")
     expected = json.loads(pathlib.Path(args.pack_ru).read_text(encoding="utf-8"))

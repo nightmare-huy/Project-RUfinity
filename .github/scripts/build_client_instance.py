@@ -15,7 +15,7 @@ MMC_PACK = {
         {"cachedName": "Minecraft", "uid": "net.minecraft",
          "version": "1.20.1", "essential": True},
         {"cachedName": "Forge", "uid": "net.minecraftforge",
-         "version": "1.20.1-47.2.0", "essential": True},
+         "version": "1.20.1-47.4.10", "essential": True},
         {"cachedName": "LWJGL 3", "uid": "org.lwjgl3",
          "version": "3.3.1", "essential": True},
     ],
@@ -52,7 +52,7 @@ def main() -> int:
     ap.add_argument("--pack-dir", default=".",
                     help="repo root containing pack.mcmeta and assets/")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--forge-version", default="1.20.1-47.2.0")
+    ap.add_argument("--forge-version", default="1.20.1-47.4.10")
     ap.add_argument("--snbt-patch", default=None,
                     help="zip with config/ftbquests/quests/chapters/*.snbt "
                          "overrides applied on top of --quests-dir")
