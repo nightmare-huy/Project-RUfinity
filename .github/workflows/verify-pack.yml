@@ -160,7 +160,7 @@ jobs:
       - name: Install Xvfb and screenshot tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb scrot libgbm1 libegl1 libxkbcommon0 libpulse0 fonts-dejavu-core
+          sudo apt-get install -y -qq xvfb scrot tesseract-ocr libgbm1 libegl1 libxkbcommon0 libpulse0 fonts-dejavu-core
 
       - name: Fetch mods and build Prism instance (overlay + SNBT + pack)
         run: |
@@ -217,6 +217,7 @@ jobs:
           ls /usr/lib/jvm 2>/dev/null | while IFS= read -r l; do echo "::notice title=jvm-dir::$l"; done
           "$BIN" --help > prism-help.txt 2>&1 || true
           grep -m 30 . prism-help.txt | while IFS= read -r l; do echo "::notice title=prism-help::$(echo "$l" | cut -c1-250)"; done
+          grep -iE "offline|launch|server|profile|user|kill" prism-help.txt | head -20 | while IFS= read -r l; do echo "::error title=prism-help-opts::$(echo "$l" | cut -c1-300)"; done
           # Manual instance layout (same result as --import, but deterministic
           # and cannot hang on Prism meta/icon downloads):
           INSTANCE="ProjectInfinityRU"
@@ -226,7 +227,11 @@ jobs:
           find "$PRISM_DIR/instances" -maxdepth 2 2>/dev/null | head -50 || true
           echo "INSTANCE=$INSTANCE"
           test -f "$PRISM_DIR/instances/$INSTANCE/mmc-pack.json"
-          timeout -k 15 1500 "$BIN" --dir "$PRISM_DIR" --launch "$INSTANCE" --offline CiTester > prism-launch.log 2>&1 &
+          OFFLINE_ARG="--offline CiTester"
+          if grep -q -- "--offline=" prism-help.txt; then OFFLINE_ARG="--offline=CiTester";
+          elif grep -qE "(^|[[:space:]])-o([[:space:]]|,)" prism-help.txt; then OFFLINE_ARG="-o CiTester"; fi
+          echo "::error title=launch cmd::prismlauncher --launch $INSTANCE [$OFFLINE_ARG]"
+          timeout -k 15 1500 "$BIN" --dir "$PRISM_DIR" --launch "$INSTANCE" $OFFLINE_ARG > prism-launch.log 2>&1 &
           echo $! > prism.pid
           MENU=0; PROBE=0; LOG=""
           for i in $(seq 1 120); do
@@ -270,6 +275,10 @@ jobs:
           scrot -o client-menu.png || true
           sleep 3
           scrot -o client-menu-2.png || true
+          echo "::error title=screenshot-ocr-start::menu screenshot text:"
+          tesseract client-menu.png stdout 2>/dev/null | head -50 | while IFS= read -r l; do
+            [ -n "$l" ] && echo "::error title=screenshot-ocr::$(echo "$l" | cut -c1-250)"
+          done
           ls -la *.png 2>/dev/null || true
           pkill -f prismlauncher || true
           pkill -f BootstrapLauncher || true
