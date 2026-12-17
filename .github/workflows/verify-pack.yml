@@ -124,6 +124,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
           path: |
+            fetch-mods.log
             server-check.log
             server/logs/latest.log
             server/logs/debug.log
