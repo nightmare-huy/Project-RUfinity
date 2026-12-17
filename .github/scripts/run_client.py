@@ -279,6 +279,7 @@ def main() -> int:
     jars = []
     for lib in merged.values():
         if not lib_allowed(lib):
+            ann("notice", "lib skipped by rules", str(lib.get('name')))
             continue
         art = (lib.get("downloads") or {}).get("artifact") or {}
         rel = art.get("path")
@@ -289,6 +290,15 @@ def main() -> int:
             jars.append(str(p))
         else:
             ann("warning", "classpath lib missing", f"{lib.get('name')} -> {rel}")
+    # LWJGL main jars are required on the classpath; if version-json rules
+    # filtering dropped them, append the on-disk main jars explicitly.
+    lwjgl_jars = [str(p) for p in sorted(libs_dir.glob("org/lwjgl/**/*.jar"))
+                  if "natives" not in p.name and "javadoc" not in p.name
+                  and "sources" not in p.name]
+    ann("notice", "lwjgl jars on disk", f"{len(lwjgl_jars)}")
+    for j in lwjgl_jars:
+        if j not in jars:
+            jars.append(j)
     classpath = os.pathsep.join(jars)
     ann("notice", "classpath jars", f"{len(jars)} jars from version json")
     for probe in ("log4j", "client-1.20.1", "forge-1.20.1-47"):
