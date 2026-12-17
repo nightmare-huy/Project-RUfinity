@@ -196,12 +196,15 @@ jobs:
           mkdir -p "$PRISM_DIR"
           BIN="$PWD/squashfs-root/AppRun"
           "$BIN" --help > prism-help.txt 2>&1 || true
-          "$BIN" --dir "$PRISM_DIR" --import "$PWD/build/ProjectInfinityRU.zip"
+          # Manual instance layout (same result as --import, but deterministic
+          # and cannot hang on Prism meta/icon downloads):
+          INSTANCE="ProjectInfinityRU"
+          mkdir -p "$PRISM_DIR/instances/$INSTANCE"
+          unzip -q -o "$PWD/build/ProjectInfinityRU.zip" -d "$PRISM_DIR/instances/$INSTANCE"
           echo "--- instances ---"
           find "$PRISM_DIR/instances" -maxdepth 2 2>/dev/null | head -50 || true
-          INSTANCE="$(find "$PRISM_DIR/instances" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n1 | xargs -r basename)"
           echo "INSTANCE=$INSTANCE"
-          test -n "$INSTANCE"
+          test -f "$PRISM_DIR/instances/$INSTANCE/mmc-pack.json"
           timeout -k 15 1500 "$BIN" --dir "$PRISM_DIR" --launch "$INSTANCE" --offline CiTester > prism-launch.log 2>&1 &
           echo $! > prism.pid
           MENU=0; PROBE=0; LOG=""

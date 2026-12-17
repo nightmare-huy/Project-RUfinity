@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Download FTB Quests and its dependencies for Minecraft 1.20.1 (Forge).
+"""Download FTB Quests and dependencies for Minecraft 1.20.1 (Forge).
 
-Sources (Modrinth project lookups by slug return 404, so use the official
-Maven repositories instead):
-  * FTB mods  -> https://maven.ftb.dev/releases/dev/ftb/mods/<artifact>/
-    FTB Quests is pinned to 2001.4.22 (the version shipped with Project
-    Infinity 0.1); FTB Library / FTB Teams use the newest 2001.* build
-    (the 1.20.1 line), resolved from maven-metadata.xml.
-  * Architectury -> https://maven.architectury.dev/dev/architectury/architectury-forge/
-    newest build for MC 1.20.1, resolved from maven-metadata.xml.
+Sources:
+  * FTB mods -> https://maven.ftb.dev/releases/dev/ftb/mods/<artifact>/
+    The plain artifacts (ftb-quests etc.) ship jars WITHOUT
+    META-INF/mods.toml, which Forge silently ignores. The loader-specific
+    artifacts (ftb-quests-forge-mc1.20.1 etc.) contain the real mod jar.
+    This script tries candidates in order and only accepts a jar that
+    actually contains META-INF/mods.toml.
+    FTB Quests is pinned to 2001.4.22 (Project Infinity 0.1); FTB Library
+    / FTB Teams use the newest 2001.* build (the 1.20.1 line).
+  * Architectury -> https://maven.architectury.dev/dev/architectury/
+    architectury-forge, newest 9.x build.
+  * KubeJS + Rhino -> Modrinth API (forge, 1.20.1).
 
 HTTP is done via curl (present on GitHub runners).
 """
@@ -17,7 +21,6 @@ import json
 import pathlib
 import re
 import subprocess
-import time
 import zipfile
 
 UA = "Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com)"
@@ -39,14 +42,24 @@ def curl(url: str, outfile: pathlib.Path | None = None) -> str:
     return proc.stdout or ""
 
 
+def curl_ok(url: str) -> str | None:
+    proc = subprocess.run(
+        ["curl", "-fsSL", "--retry", "2", "-A", UA, url],
+        capture_output=True, text=True, timeout=300)
+    return proc.stdout if proc.returncode == 0 else None
+
+
 def metadata_versions(url: str) -> list[str]:
-    body = curl(url)
+    body = curl_ok(url)
+    if body is None:
+        return []
     return re.findall(r"<version>([^<]+)</version>", body)
 
 
-def pick_jar_from_listing(dir_url: str, artifact: str) -> str:
-    """List a version directory and return the main jar file name."""
-    body = curl(dir_url)
+def list_jars(dir_url: str) -> list[str]:
+    body = curl_ok(dir_url)
+    if body is None:
+        return []
     hrefs = re.findall(r"""href=["']([^"']+\.jar)["']""", body)
     names = []
     for h in hrefs:
@@ -55,96 +68,70 @@ def pick_jar_from_listing(dir_url: str, artifact: str) -> str:
             continue
         if name and name not in names:
             names.append(name)
-    if not names:
-        raise SystemExit(f"no jar found in listing {dir_url}; hrefs={hrefs[:10]} body[:300]={body[:300]!r}")
-    print(f"  listing {dir_url}: jars={names}", flush=True)
-    def score(n):
-        return (0 if "-forge" in n else 1 if artifact in n else 2, len(n))
-    names.sort(key=score)
-    return names[0]
+    return names
+
+
+def jar_has_forge_marker(path: pathlib.Path) -> bool:
+    try:
+        with zipfile.ZipFile(path) as z:
+            return "META-INF/mods.toml" in z.namelist()
+    except Exception:
+        return False
+
+
+def download_ftb_mod(name: str, pinned: str | None, out_dir: pathlib.Path) -> pathlib.Path:
+    """Try loader-specific artifacts first; accept only jars with mods.toml."""
+    candidates = [f"{name}-forge-mc1.20.1", f"{name}-forge", name]
+    attempts = []
+    for artifact in candidates:
+        base = f"{FTB_MAVEN}/{artifact}"
+        versions = metadata_versions(f"{base}/maven-metadata.xml")
+        if not versions:
+            attempts.append(f"{artifact}: no metadata")
+            continue
+        if pinned:
+            want = [pinned] if pinned in versions else []
+        else:
+            want = [v for v in versions if v.startswith("2001.")]
+            want = want[-1:] if want else []
+        if not want:
+            attempts.append(f"{artifact}: no suitable version (pinned={pinned}, "
+                            f"total={len(versions)})")
+            continue
+        version = want[0]
+        dir_url = f"{base}/{version}/"
+        jars = list_jars(dir_url)
+        jars.sort(key=lambda n: (0 if "-forge" in n else 1, len(n)))
+        for jar_name in jars:
+            dest = out_dir / jar_name
+            print(f"{name}: try {artifact} {version} -> {jar_name}", flush=True)
+            curl(f"{dir_url}{jar_name}", outfile=dest)
+            if jar_has_forge_marker(dest):
+                print(f"  OK forge jar: {dest} ({dest.stat().st_size} bytes)", flush=True)
+                return dest
+            attempts.append(f"{artifact} {version} {jar_name}: no mods.toml")
+            print(f"  rejected (no META-INF/mods.toml): {jar_name}", flush=True)
+            dest.unlink(missing_ok=True)
+    raise SystemExit(f"no forge jar found for {name}; attempts:\n  " +
+                     "\n  ".join(attempts))
 
 
 def download_maven_jar(base: str, group_path: str, artifact: str,
                        version: str, out_dir: pathlib.Path) -> pathlib.Path:
     parts = [x for x in (base, group_path, artifact, version) if x]
     dir_url = "/".join(parts) + "/"
-    jar_name = pick_jar_from_listing(dir_url, artifact)
+    jars = list_jars(dir_url)
+    if not jars:
+        raise SystemExit(f"no jar found in listing {dir_url}")
+    jars.sort(key=lambda n: (0 if "-forge" in n else 1, len(n)))
+    jar_name = jars[0]
     dest = out_dir / jar_name
     print(f"{artifact} {version} -> {jar_name}", flush=True)
     curl(f"{dir_url}{jar_name}", outfile=dest)
     if not dest.exists() or dest.stat().st_size == 0:
         raise SystemExit(f"download failed or empty: {dest}")
     print(f"  saved {dest} ({dest.stat().st_size} bytes)", flush=True)
-    try:
-        with zipfile.ZipFile(dest) as z:
-            names = z.namelist()
-        markers = [n for n in names if "mods.toml" in n or "fabric.mod.json" in n]
-        kind = ("forge" if any(n.endswith("META-INF/mods.toml") for n in names)
-                else "fabric" if "fabric.mod.json" in names
-                else "unknown")
-        print(f"  jar type: {kind}; markers={markers}; entries[:12]={names[:12]}", flush=True)
-    except Exception as e:  # noqa: BLE001
-        print(f"  (zip check failed: {e})", flush=True)
     return dest
-
-
-def main() -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default="mods")
-    ap.add_argument("--ftbquests-version", default="2001.4.22")
-    args = ap.parse_args()
-
-    out = pathlib.Path(args.out)
-    out.mkdir(parents=True, exist_ok=True)
-
-    for cand in ("ftb-quests-forge-mc1.20.1", "ftb-quests-forge",
-                 "ftb-quests-mc1.20.1", "ftb-library-forge-mc1.20.1"):
-        url = f"{FTB_MAVEN}/{cand}/maven-metadata.xml"
-        proc = subprocess.run(["curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}",
-                               "-A", UA, url], capture_output=True, text=True, timeout=120)
-        print(f"probe {url} -> HTTP:{(proc.stdout or '').strip()}", flush=True)
-
-    # FTB Quests: pinned version from the Project Infinity modpack
-    download_maven_jar(FTB_MAVEN, "", "ftb-quests",
-                       args.ftbquests_version, out)
-
-    # FTB Library + FTB Teams: newest 2001.* (Minecraft 1.20.1 line)
-    for artifact in ("ftb-library", "ftb-teams"):
-        versions = [v for v in metadata_versions(
-            f"{FTB_MAVEN}/{artifact}/maven-metadata.xml")
-            if v.startswith("2001.")]
-        if not versions:
-            raise SystemExit(f"no 2001.* versions in metadata for {artifact}")
-        download_maven_jar(FTB_MAVEN, "", artifact, versions[-1], out)
-
-    # Architectury (Forge): newest build for MC 1.20.1
-    all_arch = metadata_versions(
-        f"{ARCH_MAVEN}/architectury-forge/maven-metadata.xml")
-    print(f"Architectury metadata: {len(all_arch)} versions; "
-          f"containing '1.20': {[v for v in all_arch if '1.20' in v][-15:]}; "
-          f"last 15: {all_arch[-15:]}", flush=True)
-    def vkey(v):
-        parts = []
-        for tok in re.split(r"[.+\-]", v):
-            parts.append((0, int(tok)) if tok.isdigit() else (1, tok))
-        return parts
-    arch_versions = sorted(
-        [v for v in all_arch if v.startswith("9.") and "SNAPSHOT" not in v],
-        key=vkey)
-    print(f"Architectury 9.x candidates (top 10): {arch_versions[-10:]}", flush=True)
-    if not arch_versions:
-        raise SystemExit("no 9.x versions in Architectury metadata")
-    download_maven_jar(ARCH_MAVEN, "", "architectury-forge",
-                       arch_versions[-1], out)
-
-    # KubeJS + Rhino (Forge, MC 1.20.1) from Modrinth - needed so the
-    # client test instance loads kubejs/assets (the overlay under test)
-    # and runs the RUCHECK startup script.
-    for slug in ("kubejs", "rhino"):
-        download_modrinth(slug, out)
-
-    print("MODS OK:", sorted(p.name for p in out.glob("*.jar")))
-    return 0
 
 
 def download_modrinth(slug: str, out_dir: pathlib.Path) -> pathlib.Path:
@@ -166,6 +153,55 @@ def download_modrinth(slug: str, out_dir: pathlib.Path) -> pathlib.Path:
         raise SystemExit(f"download failed or empty: {dest}")
     print(f"  saved {dest} ({dest.stat().st_size} bytes)", flush=True)
     return dest
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="mods")
+    ap.add_argument("--ftbquests-version", default="2001.4.22")
+    args = ap.parse_args()
+
+    out = pathlib.Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+
+    # FTB Quests pinned (Project Infinity 0.1), Library/Teams newest 2001.*
+    download_ftb_mod("ftb-quests", args.ftbquests_version, out)
+    download_ftb_mod("ftb-library", None, out)
+    download_ftb_mod("ftb-teams", None, out)
+
+    # Architectury (Forge): newest 9.x build for MC 1.20.1
+    all_arch = metadata_versions(
+        f"{ARCH_MAVEN}/architectury-forge/maven-metadata.xml")
+    print(f"Architectury metadata: {len(all_arch)} versions", flush=True)
+
+    def vkey(v):
+        parts = []
+        for tok in re.split(r"[.+\\-]", v):
+            parts.append((0, int(tok)) if tok.isdigit() else (1, tok))
+        return parts
+
+    arch_versions = sorted(
+        [v for v in all_arch if v.startswith("9.") and "SNAPSHOT" not in v],
+        key=vkey)
+    if not arch_versions:
+        raise SystemExit("no 9.x versions in Architectury metadata")
+    arch_jar = download_maven_jar(ARCH_MAVEN, "", "architectury-forge",
+                                  arch_versions[-1], out)
+    if not jar_has_forge_marker(arch_jar):
+        raise SystemExit(f"architectury jar lacks mods.toml: {arch_jar}")
+
+    # KubeJS + Rhino (Forge, MC 1.20.1) from Modrinth
+    for slug in ("kubejs", "rhino"):
+        download_modrinth(slug, out)
+
+    jars = sorted(out.glob("*.jar"))
+    for j in jars:
+        print(f"  mod jar {j.name}: forge_marker={jar_has_forge_marker(j)}")
+    missing = [j.name for j in jars if not jar_has_forge_marker(j)]
+    if missing:
+        raise SystemExit(f"jars without mods.toml would be ignored by Forge: {missing}")
+    print("MODS OK:", [p.name for p in jars])
+    return 0
 
 
 if __name__ == "__main__":
