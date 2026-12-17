@@ -199,7 +199,7 @@ def main() -> int:
     ap.add_argument("--skip-assets", action="store_true")
     args = ap.parse_args()
 
-    forge_dir = pathlib.Path(args.forge_dir)
+    forge_dir = pathlib.Path(args.forge_dir).resolve()
     game_dir = pathlib.Path(args.game_dir).resolve()
     libs_dir = forge_dir / "libraries"
     libs_dir.mkdir(parents=True, exist_ok=True)
