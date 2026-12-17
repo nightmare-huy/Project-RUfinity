@@ -205,16 +205,19 @@ def main() -> int:
     libs_dir.mkdir(parents=True, exist_ok=True)
 
     # version json produced by the Forge installer (or our fallback)
-    cands = [p for p in libs_dir.rglob("*.json")
-             if "forge" in p.name and "1.20.1" in str(p)]
+    def find_cands():
+        return [p for p in forge_dir.rglob("*.json")
+                if "forge" in p.name and "1.20.1" in str(p)
+                and "launcher_profiles" not in p.name]
+
+    cands = find_cands()
     if not cands:
         print("no version json from installer - using fallback downloader", flush=True)
         ann("notice", "fallback downloader", "installer produced no version json")
         fallback_download_libraries(forge_dir, game_dir)
-        cands = [p for p in libs_dir.rglob("*.json")
-                 if "forge" in p.name and "1.20.1" in str(p)]
+        cands = find_cands()
     if not cands:
-        cands = sorted(libs_dir.rglob("*.json"))
+        cands = sorted(forge_dir.rglob("*.json"))
     if not cands:
         ann("error", "version json missing", "no json under libraries/")
         return 1

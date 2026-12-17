@@ -182,6 +182,8 @@ jobs:
           curl -fL -o forge-installer.jar \
             https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar
           mkdir -p build/forge-client
+          # New Forge installer wants an existing launcher profile dir
+          printf '%s' '{"profiles":{"forge":{"name":"forge","type":"custom","created":"2026-01-01T00:00:00.000Z","lastVersionId":"1.20.1-forge-47.4.10","lastUsed":"2026-01-01T00:00:00.000Z"}},"settings":{},"version":3}' > build/forge-client/launcher_profiles.json
           export DISPLAY=:99
           Xvfb :99 -screen 0 1280x720x24 > xvfb.log 2>&1 &
           sleep 2
