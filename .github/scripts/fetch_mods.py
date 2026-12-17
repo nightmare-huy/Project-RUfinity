@@ -1,154 +1,118 @@
 #!/usr/bin/env python3
-"""Download FTB Quests and its dependencies for Minecraft 1.20.1 (Forge)
-from Modrinth into the given output directory.
+"""Download FTB Quests and its dependencies for Minecraft 1.20.1 (Forge).
 
-FTB Quests itself is pinned to the 2001.4.22 line (the version shipped
-with Project Infinity 0.1) when such a version is available for 1.20.1;
-dependencies use the newest published 1.20.1 Forge builds.
+Sources (Modrinth project lookups by slug return 404, so use the official
+Maven repositories instead):
+  * FTB mods  -> https://maven.ftb.dev/releases/dev/ftb/mods/<artifact>/
+    FTB Quests is pinned to 2001.4.22 (the version shipped with Project
+    Infinity 0.1); FTB Library / FTB Teams use the newest 2001.* build
+    (the 1.20.1 line), resolved from maven-metadata.xml.
+  * Architectury -> https://maven.architectury.dev/dev/architectury/architectury-forge/
+    newest build for MC 1.20.1, resolved from maven-metadata.xml.
 
- HTTP is done via curl: it is present on GitHub runners and avoids any
-TLS-fingerprint based filtering that some CDNs apply to scripted clients.
+HTTP is done via curl (present on GitHub runners).
 """
 import argparse
-import json
 import pathlib
+import re
 import subprocess
 import time
+import zipfile
 
-API = "https://api.modrinth.com/v2"
-# Modrinth requires a descriptive User-Agent: "<app>/<version> (<contact>)"
 UA = "Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com)"
-
-# (modrinth slug, preferred version_number prefix or None)
-PROJECTS = [
-    ("ftb-quests", "2001.4.22"),
-    ("ftb-library", None),
-    ("ftb-teams", None),
-    ("architectury", None),
-]
+FTB_MAVEN = "https://maven.ftb.dev/releases/dev/ftb/mods"
+ARCH_MAVEN = "https://maven.architectury.dev/dev/architectury"
 
 
-def run_curl(args, what):
+def curl(url: str, outfile: pathlib.Path | None = None) -> str:
+    args = ["curl", "-fsSL", "--retry", "3", "--retry-all-errors",
+            "--retry-delay", "3", "-A", UA]
+    if outfile is not None:
+        args += ["-o", str(outfile)]
+    args.append(url)
     print(f"curl {' '.join(args)}", flush=True)
-    proc = subprocess.run(args, capture_output=True, text=True, timeout=600)
+    proc = subprocess.run(args, capture_output=True, text=True, timeout=900)
     if proc.returncode != 0:
         err = (proc.stderr or proc.stdout or "").strip()[:2000]
-        raise SystemExit(f"{what} failed (curl exit {proc.returncode}):\n{err}")
-    return proc.stdout
+        raise SystemExit(f"curl failed ({proc.returncode}) for {url}:\n{err}")
+    return proc.stdout or ""
 
 
-def get_json(url: str):
-    out = run_curl([
-        "curl", "-fsSL", "--retry", "3", "--retry-all-errors",
-        "--retry-delay", "3", "-A", UA, "-H", "Accept: application/json",
-        url,
-    ], what=f"GET {url}")
-    return json.loads(out)
+def metadata_versions(url: str) -> list[str]:
+    body = curl(url)
+    return re.findall(r"<version>([^<]+)</version>", body)
 
 
-def download(url: str, dest: pathlib.Path):
-    tmp = dest.with_suffix(dest.suffix + ".part")
-    run_curl([
-        "curl", "-fL", "-sS", "--retry", "3", "--retry-all-errors",
-        "--retry-delay", "3", "-A", UA, "-o", str(tmp), url,
-    ], what=f"download {url}")
-    tmp.rename(dest)
-    if dest.stat().st_size == 0:
-        raise SystemExit(f"downloaded empty file: {dest}")
+def pick_jar_from_listing(dir_url: str, artifact: str) -> str:
+    """List a version directory and return the main jar file name."""
+    body = curl(dir_url)
+    hrefs = re.findall(r"""href=["']([^"']+\.jar)["']""", body)
+    names = []
+    for h in hrefs:
+        name = h.split("/")[-1].split("?")[0]
+        if name.endswith("-sources.jar") or name.endswith("-javadoc.jar"):
+            continue
+        if name and name not in names:
+            names.append(name)
+    if not names:
+        raise SystemExit(f"no jar found in listing {dir_url}; hrefs={hrefs[:10]} body[:300]={body[:300]!r}")
+    names.sort(key=lambda n: (artifact not in n, len(n)))
+    return names[0]
 
 
-def pick_version(versions, prefer_prefix):
-    cands = [v for v in versions if v.get("version_type") != "alpha"] or versions
-    if prefer_prefix:
-        preferred = [v for v in cands
-                     if (v.get("version_number") or "").startswith(prefer_prefix)]
-        if preferred:
-            cands = preferred
-    cands.sort(key=lambda v: v.get("date_published", ""), reverse=True)
-    return cands[0]
-
-
-PROBE_URLS = [
-    "https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests/",
-    "https://maven.ftb.dev/releases/dev/ftb/mods/ftb-library/",
-    "https://maven.ftb.dev/releases/dev/ftb/mods/ftb-teams/",
-    "https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests/2001.4.22/",
-    "https://maven.architectury.dev/dev/architectury/architectury-forge/maven-metadata.xml",
-    "https://maven.architectury.dev/dev/architectury/architectury-forge/",
-]
-
-
-def probe() -> int:
-    """Fetch candidate maven listings; print versions (2001.*) and jar hrefs."""
-    import re
-    for url in PROBE_URLS:
-        proc = subprocess.run(
-            ["curl", "-sS", "-A", UA, "-w", "\nHTTP:%{http_code}", url],
-            capture_output=True, text=True, timeout=180)
-        out = proc.stdout or ""
-        body, _, status = out.partition("\nHTTP:")
-        err = (proc.stderr or "").strip()[:200]
-        print(f"PROBE {url} -> HTTP:{status.strip()} exit={proc.returncode} err={err!r} len={len(body)}",
-              flush=True)
-        vers = re.findall(r"<version>([^<]+)</version>", body)
-        v2001 = [v for v in vers if v.startswith("2001.")]
-        if v2001:
-            print(f"  metadata 2001.* versions ({len(v2001)}): {v2001[:40]}", flush=True)
-        jars = re.findall(r'href="([^"]+\.jar)"', body)
-        if jars:
-            print(f"  jar hrefs ({len(jars)}): {jars[:40]}", flush=True)
-        dirs = re.findall(r'href="([0-9][^"/]*/)"', body)
-        if dirs:
-            interesting = [d for d in dirs if d.startswith("2001.4") or d.startswith("2001.2") or d.startswith("2001.1")]
-            print(f"  dir hrefs total={len(dirs)} interesting={interesting[:40]}", flush=True)
-            print(f"  dir hrefs sample(last 15): {dirs[-15:]}", flush=True)
-        if not (vers or jars or dirs):
-            print(f"  body[:400]={body[:400]!r}", flush=True)
-    return 0
+def download_maven_jar(base: str, group_path: str, artifact: str,
+                       version: str, out_dir: pathlib.Path) -> pathlib.Path:
+    parts = [x for x in (base, group_path, artifact, version) if x]
+    dir_url = "/".join(parts) + "/"
+    jar_name = pick_jar_from_listing(dir_url, artifact)
+    dest = out_dir / jar_name
+    print(f"{artifact} {version} -> {jar_name}", flush=True)
+    curl(f"{dir_url}{jar_name}", outfile=dest)
+    if not dest.exists() or dest.stat().st_size == 0:
+        raise SystemExit(f"download failed or empty: {dest}")
+    print(f"  saved {dest} ({dest.stat().st_size} bytes)", flush=True)
+    try:
+        with zipfile.ZipFile(dest) as z:
+            names = z.namelist()
+        kind = ("forge (mods.toml)" if "META-INF/mods.toml" in names
+                else "fabric (fabric.mod.json)" if "fabric.mod.json" in names
+                else "unknown")
+        print(f"  jar type: {kind}", flush=True)
+    except Exception as e:  # noqa: BLE001
+        print(f"  (zip check failed: {e})", flush=True)
+    return dest
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="mods")
-    ap.add_argument("--mc-version", default="1.20.1")
-    ap.add_argument("--probe", action="store_true",
-                    help="only probe candidate mod-source URLs and exit")
+    ap.add_argument("--ftbquests-version", default="2001.4.22")
     args = ap.parse_args()
-
-    if args.probe:
-        return probe()
 
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
-    for slug, prefix in PROJECTS:
-        query = ("game_versions=" + json.dumps([args.mc_version])
-                 + "&loaders=" + json.dumps(["forge"]))
-        import urllib.parse
-        url = f"{API}/project/{slug}/version?{urllib.parse.quote(query, safe='=&')}"
-        print(f"{slug}: GET {url}", flush=True)
-        versions = get_json(url)
+    # FTB Quests: pinned version from the Project Infinity modpack
+    download_maven_jar(FTB_MAVEN, "", "ftb-quests",
+                       args.ftbquests_version, out)
+
+    # FTB Library + FTB Teams: newest 2001.* (Minecraft 1.20.1 line)
+    for artifact in ("ftb-library", "ftb-teams"):
+        versions = [v for v in metadata_versions(
+            f"{FTB_MAVEN}/{artifact}/maven-metadata.xml")
+            if v.startswith("2001.")]
         if not versions:
-            raise SystemExit(f"no Forge {args.mc_version} versions found for {slug}")
-        version = pick_version(versions, prefix)
-        file = next((f for f in version["files"] if f.get("primary")),
-                    version["files"][0])
-        dest = out / file["filename"]
-        print(f"{slug}: {version['version_number']} -> {file['filename']} ({file['url']})",
-              flush=True)
-        last_err = None
-        for attempt in range(3):
-            try:
-                download(file["url"], dest)
-                last_err = None
-                break
-            except SystemExit as e:
-                last_err = e
-                print(f"  retry {attempt + 1}: {e}", flush=True)
-                time.sleep(5)
-        if last_err:
-            raise last_err
-        print(f"  saved {dest} ({dest.stat().st_size} bytes)", flush=True)
+            raise SystemExit(f"no 2001.* versions in metadata for {artifact}")
+        download_maven_jar(FTB_MAVEN, "", artifact, versions[-1], out)
+
+    # Architectury (Forge): newest build for MC 1.20.1
+    arch_versions = [v for v in metadata_versions(
+        f"{ARCH_MAVEN}/architectury-forge/maven-metadata.xml")
+        if "+1.20.1" in v and "SNAPSHOT" not in v]
+    if not arch_versions:
+        raise SystemExit("no +1.20.1 versions in Architectury metadata")
+    download_maven_jar(ARCH_MAVEN, "", "architectury-forge",
+                       arch_versions[-1], out)
 
     print("MODS OK:", sorted(p.name for p in out.glob("*.jar")))
     return 0
