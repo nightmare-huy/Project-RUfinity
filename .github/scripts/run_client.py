@@ -468,24 +468,22 @@ def main() -> int:
     ann("notice", "RUCHECK lines count", f"{len(rcc)}")
     for l in rcc[:4]:
         ann("notice", "RUCHECK sample", l.strip()[:250])
-    exc = [l.strip() for l in (out_lines + logtxt.splitlines())
-           if re.search(r"Exception|Caused by:|ERROR.*(Mod|mod)", l)]
-    for l in exc[:5]:
-        ann("error", "client error line", l[:300])
-    # deeper cause: lines following the LAST "Caused by:" in stdout/log
+    # Lean failure diagnostics (GitHub caps annotations ~50/run):
+    # all "Caused by:" lines + segment after the last one + short tail.
     combined = logtxt.splitlines() if logtxt.strip() else out_lines
-    ann("notice", "log source", f"latest.log={'yes' if logtxt.strip() else 'no'} stdout_lines={len(out_lines)}")
     caused_idx = [i for i, l in enumerate(combined) if "Caused by:" in l]
+    for i in caused_idx[:8]:
+        ann("error", "caused-by", combined[i].strip()[:300])
     if caused_idx:
         i = caused_idx[-1]
-        for l in combined[i:i + 18]:
+        for l in combined[i + 1:i + 13]:
             ann("error", "deepest cause", l.strip()[:300])
     fatal_lines = [l.strip() for l in combined
                    if re.search(r"\] \[(main|Render thread|ModLoader|Worker-Main-[0-9]+)/(FATAL|ERROR)\]", l)]
-    for l in fatal_lines[:8]:
+    for l in fatal_lines[:6]:
         ann("error", "fatal line", l[:300])
     tail_lines = [l.strip() for l in combined if l.strip()]
-    for l in tail_lines[-12:]:
+    for l in tail_lines[-5:]:
         ann("error", "log tail", l[:300])
     ann("notice", "screenshots", f"menu.png={shot1} menu-2.png={shot2}")
     print(f"menu={menu} probe={probe} fatal={fatal}", flush=True)
