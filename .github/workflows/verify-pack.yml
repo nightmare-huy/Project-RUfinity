@@ -181,10 +181,17 @@ jobs:
         run: |
           curl -fL -o forge-installer.jar \
             https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar
-          java -jar forge-installer.jar --installClient build/forge-client
+          mkdir -p build/forge-client
+          if ! java -jar forge-installer.jar --installClient build/forge-client > forge-client-install.log 2>&1; then
+            echo "::error title=forge client install failed::exit non-zero"
+            grep -iE "error|exception|failed|caused|unable" forge-client-install.log | head -12 | while IFS= read -r l; do echo "::error title=forge-install::$(echo "$l" | cut -c1-300)"; done
+            tail -n 15 forge-client-install.log | while IFS= read -r l; do echo "::error title=forge-install-tail::$(echo "$l" | cut -c1-300)"; done
+            exit 1
+          fi
           echo "--- forge-client top ---"; ls build/forge-client
           echo "--- libraries count ---"; find build/forge-client/libraries -name "*.jar" | wc -l
           find build/forge-client/libraries -name "*.json" | head -10
+          ls build/forge-client/libraries/net/minecraftforge/forge/1.20.1-47.4.10/ 2>/dev/null | head -20 || true
 
       - name: Start Xvfb, launch client directly, wait for menu + RUCHECK
         run: |
@@ -219,6 +226,7 @@ jobs:
           path: |
             fetch-mods.log
             client-run.log
+            forge-client-install.log
             client-menu.png
             client-menu-2.png
             build/instance/minecraft/logs/latest.log
