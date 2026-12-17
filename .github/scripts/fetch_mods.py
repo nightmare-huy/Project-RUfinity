@@ -74,10 +74,11 @@ def download_maven_jar(base: str, group_path: str, artifact: str,
     try:
         with zipfile.ZipFile(dest) as z:
             names = z.namelist()
-        kind = ("forge (mods.toml)" if "META-INF/mods.toml" in names
-                else "fabric (fabric.mod.json)" if "fabric.mod.json" in names
+        markers = [n for n in names if "mods.toml" in n or "fabric.mod.json" in n]
+        kind = ("forge" if any(n.endswith("META-INF/mods.toml") for n in names)
+                else "fabric" if "fabric.mod.json" in names
                 else "unknown")
-        print(f"  jar type: {kind}", flush=True)
+        print(f"  jar type: {kind}; markers={markers}; entries[:12]={names[:12]}", flush=True)
     except Exception as e:  # noqa: BLE001
         print(f"  (zip check failed: {e})", flush=True)
     return dest
@@ -106,9 +107,12 @@ def main() -> int:
         download_maven_jar(FTB_MAVEN, "", artifact, versions[-1], out)
 
     # Architectury (Forge): newest build for MC 1.20.1
-    arch_versions = [v for v in metadata_versions(
+    all_arch = metadata_versions(
         f"{ARCH_MAVEN}/architectury-forge/maven-metadata.xml")
-        if "+1.20.1" in v and "SNAPSHOT" not in v]
+    print(f"Architectury metadata: {len(all_arch)} versions; "
+          f"containing '1.20': {[v for v in all_arch if '1.20' in v][-15:]}; "
+          f"last 15: {all_arch[-15:]}", flush=True)
+    arch_versions = [v for v in all_arch if "+1.20.1" in v and "SNAPSHOT" not in v]
     if not arch_versions:
         raise SystemExit("no +1.20.1 versions in Architectury metadata")
     download_maven_jar(ARCH_MAVEN, "", "architectury-forge",
