@@ -381,6 +381,36 @@ def main() -> int:
 
     jvm_args = expand(jvm_tpl)
     game_args = expand(game_tpl)
+    # Vanilla natives classifiers (text2speech libflite etc.): the forge
+    # library entry overwrites the vanilla one and drops classifiers,
+    # so fetch them straight from the vanilla library list.
+    if vanilla_data:
+        import zipfile as _zip3
+        vnat = 0
+        for lib in vanilla_data.get("libraries", []):
+            name = lib.get("name", "")
+            cl = (lib.get("downloads") or {}).get("classifiers") or {}
+            nat = cl.get("natives-linux")
+            if not nat or name.count(":") != 2:
+                continue
+            nrel, _ = maven_path(name + ":natives-linux")
+            ndest = libs_dir / nrel
+            if not ndest.exists():
+                try:
+                    fetch(nat["url"], ndest)
+                except Exception as e:  # noqa: BLE001
+                    ann("warning", "vanilla natives dl failed", f"{name}: {e}")
+                    continue
+            if ndest.exists():
+                vnat += 1
+                try:
+                    with _zip3.ZipFile(ndest) as nz:
+                        for entry in nz.namelist():
+                            if entry.endswith((".so", ".dylib")):
+                                (natives_dir / pathlib.Path(entry).name).write_bytes(nz.read(entry))
+                except Exception as e:  # noqa: BLE001
+                    ann("warning", "vanilla natives extract failed", f"{name}: {e}")
+        ann("notice", "vanilla natives classifiers", f"extracted from {vnat} jars")
     extract_natives(libs_dir, natives_dir)
     # text2speech natives (libflite.so): search EVERY jar under libraries/
     # for the entry and extract it (the jar that carries it is annotated).
