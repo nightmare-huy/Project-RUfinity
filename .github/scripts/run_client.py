@@ -534,6 +534,23 @@ def main() -> int:
         nat_jars = sorted(p.name for p in libs_dir.rglob("*natives*.jar"))
         ann("error", "natives jars on disk",
             f"{len(nat_jars)}: {'; '.join(nat_jars[:10])}")
+        # decisive: which jars contain any 'flite' entry at all?
+        import zipfile as _zip4
+        flite_hits = []
+        t2s_entries = []
+        for jar in sorted(libs_dir.rglob("*.jar")):
+            try:
+                with _zip4.ZipFile(jar) as nz:
+                    names = nz.namelist()
+            except Exception:  # noqa: BLE001
+                continue
+            for e in names:
+                if "flite" in e.lower():
+                    flite_hits.append(f"{jar.name}:{e}")
+            if "text2speech" in jar.name:
+                t2s_entries = [e for e in names if e.endswith(".so") or "linux" in e][:8]
+        ann("error", "flite entries anywhere", f"{flite_hits[:5]}")
+        ann("error", "text2speech jar so/linux entries", f"{t2s_entries}")
         if vanilla_data:
             hits = [l for l in vanilla_data.get("libraries", [])
                     if "text2speech" in (l.get("name") or "")]
