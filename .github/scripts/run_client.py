@@ -382,35 +382,27 @@ def main() -> int:
     jvm_args = expand(jvm_tpl)
     game_args = expand(game_tpl)
     extract_natives(libs_dir, natives_dir)
-    # text2speech natives (libflite.so) ship INSIDE the main jar
-    # under linux-x86-64/; ensure the jar exists, then extract.
+    # text2speech natives (libflite.so): search EVERY jar under libraries/
+    # for the entry and extract it (the jar that carries it is annotated).
     flite = natives_dir / "libflite.so"
     if not flite.exists():
-        ann("warning", "libflite missing", "ensuring text2speech main jar")
         import zipfile as _zip2
-        jars = sorted(libs_dir.rglob("text2speech-1.17.9.jar"))
-        if not jars:
-            try:
-                data = fetch("https://libraries.minecraft.net/com/mojang/text2speech/"
-                             "1.17.9/text2speech-1.17.9.jar")
-                dest = libs_dir / "com/mojang/text2speech/1.17.9/text2speech-1.17.9.jar"
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                dest.write_bytes(data)
-                jars = [dest]
-                ann("notice", "text2speech downloaded", f"{len(data)} bytes")
-            except Exception as e:  # noqa: BLE001
-                ann("error", "text2speech download failed", str(e)[:250])
-        for jar in jars:
+        found_in = []
+        scanned = 0
+        for jar in sorted(libs_dir.rglob("*.jar")):
+            scanned += 1
             try:
                 with _zip2.ZipFile(jar) as nz:
-                    hits = [e for e in nz.namelist() if e.endswith("libflite.so")]
-                    ann("notice", "flite entries", f"{hits}")
-                    for entry in hits:
-                        (natives_dir / pathlib.Path(entry).name).write_bytes(nz.read(entry))
-            except Exception as e:  # noqa: BLE001
-                ann("warning", "flite jar read failed", f"{jar.name}: {e}")
+                    for entry in nz.namelist():
+                        if entry.endswith("libflite.so"):
+                            (natives_dir / pathlib.Path(entry).name).write_bytes(nz.read(entry))
+                            found_in.append(f"{jar.name}:{entry}")
+            except Exception:  # noqa: BLE001
+                continue
+        ann("notice", "flite hunt",
+            f"scanned={scanned} found_in={found_in[:3]} ok={flite.exists()}")
         if not flite.exists():
-            ann("error", "flite still missing", "not in text2speech jar")
+            ann("error", "flite still missing", "no jar under libraries contains libflite.so")
     names = sorted(p.name for p in natives_dir.iterdir()) if natives_dir.exists() else []
     ann("notice", "natives dir contents", f"{len(names)} files, flite={'libflite.so' in names}: {names[:10]}")
     if not any(a.startswith("-Djava.library.path=") for a in jvm_args):
