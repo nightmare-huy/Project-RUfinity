@@ -1,0 +1,20 @@
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests/2001.4.22/
+ftb-quests 2001.4.22 -> ftb-quests-2001.4.22.jar
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) -o build/mods/ftb-quests-2001.4.22.jar https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests/2001.4.22/ftb-quests-2001.4.22.jar
+  saved build/mods/ftb-quests-2001.4.22.jar (1217170 bytes)
+  jar type: unknown; markers=[]; entries[:12]=['META-INF/MANIFEST.MF', 'META-INF/', 'data/', 'data/ftbquests/', 'data/ftbquests/loot_tables/', 'data/ftbquests/loot_tables/blocks/', 'data/ftbquests/loot_tables/blocks/screen_1.json', 'data/ftbquests/loot_tables/blocks/screen_5.json', 'data/ftbquests/loot_tables/blocks/loot_crate_opener.json', 'data/ftbquests/loot_tables/blocks/screen_3.json', 'data/ftbquests/loot_tables/blocks/screen_7.json', 'data/ftbquests/tags/']
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) https://maven.ftb.dev/releases/dev/ftb/mods/ftb-library/maven-metadata.xml
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) https://maven.ftb.dev/releases/dev/ftb/mods/ftb-library/2001.2.13/
+ftb-library 2001.2.13 -> ftb-library-2001.2.13.jar
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) -o build/mods/ftb-library-2001.2.13.jar https://maven.ftb.dev/releases/dev/ftb/mods/ftb-library/2001.2.13/ftb-library-2001.2.13.jar
+  saved build/mods/ftb-library-2001.2.13.jar (763650 bytes)
+  jar type: unknown; markers=[]; entries[:12]=['META-INF/MANIFEST.MF', 'META-INF/', 'assets/', 'assets/ftblibrary/', 'assets/ftblibrary/lang/', 'assets/ftblibrary/lang/en_us.json', 'assets/ftblibrary/lang/fr_fr.json', 'assets/ftblibrary/lang/pl_pl.json', 'assets/ftblibrary/lang/ru_ru.json', 'assets/ftblibrary/lang/sv_se.json', 'assets/ftblibrary/lang/zh_cn.json', 'assets/ftblibrary/models/']
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) https://maven.ftb.dev/releases/dev/ftb/mods/ftb-teams/maven-metadata.xml
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) https://maven.ftb.dev/releases/dev/ftb/mods/ftb-teams/2001.3.2/
+ftb-teams 2001.3.2 -> ftb-teams-2001.3.2.jar
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) -o build/mods/ftb-teams-2001.3.2.jar https://maven.ftb.dev/releases/dev/ftb/mods/ftb-teams/2001.3.2/ftb-teams-2001.3.2.jar
+  saved build/mods/ftb-teams-2001.3.2.jar (246310 bytes)
+  jar type: unknown; markers=[]; entries[:12]=['META-INF/MANIFEST.MF', 'META-INF/', 'assets/', 'assets/ftbteams/', 'assets/ftbteams/textures/', 'assets/ftbteams/textures/cancel.png', 'assets/ftbteams/textures/settings.png', 'assets/ftbteams/textures/settings.png.mcmeta', 'assets/ftbteams/textures/add.png', 'assets/ftbteams/textures/accept.png', 'assets/ftbteams/textures/members.png', 'assets/ftbteams/textures/chat.png']
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) https://maven.architectury.dev/dev/architectury/architectury-forge/maven-metadata.xml
+Architectury metadata: 211 versions; containing '1.20': ['10.1.20']; last 15: ['6.3.49', '5.12.42', '3.7.37', '7.1.81', '7.0.64', '4.11.93', '3.6.13', '11.0.10', '7.1.70', '4.5.75', '5.13.55', '3.5.11', '2.5.27', '3.2.60', '4.2.52']
+no +1.20.1 versions in Architectury metadata
