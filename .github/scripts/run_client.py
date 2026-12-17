@@ -266,15 +266,20 @@ def main() -> int:
     # include installer tooling jars like ForgeAutoRenamingTool and cause
     # JPMS split-package conflicts).
     merged = {}
+    vanilla_data = None
     inherits = vdata.get("inheritsFrom")
     if inherits:
         manifest = json.loads(fetch(
             "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
         ver = next(v for v in manifest["versions"] if v["id"] == inherits)
-        vvanilla = json.loads(fetch(ver["url"]))
-        for lib in vvanilla.get("libraries", []):
+        vanilla_data = json.loads(fetch(ver["url"]))
+        for lib in vanilla_data.get("libraries", []):
             n = lib.get("name", "")
             merged[":".join(n.split(":")[:2])] = lib
+        # Launcher inheritance: vanilla game arguments (required options
+        # like --accessToken/--version) precede the forge ones.
+        game_tpl = list(vanilla_data.get("arguments", {}).get("game", [])) + game_tpl
+        ann("notice", "merged game args", f"vanilla+forge = {len(game_tpl)} args")
     for lib in vdata.get("libraries", []):
         n = lib.get("name", "")
         merged[":".join(n.split(":")[:2])] = lib
