@@ -13,6 +13,7 @@ Maven repositories instead):
 HTTP is done via curl (present on GitHub runners).
 """
 import argparse
+import json
 import pathlib
 import re
 import subprocess
@@ -136,8 +137,35 @@ def main() -> int:
     download_maven_jar(ARCH_MAVEN, "", "architectury-forge",
                        arch_versions[-1], out)
 
+    # KubeJS + Rhino (Forge, MC 1.20.1) from Modrinth - needed so the
+    # client test instance loads kubejs/assets (the overlay under test)
+    # and runs the RUCHECK startup script.
+    for slug in ("kubejs", "rhino"):
+        download_modrinth(slug, out)
+
     print("MODS OK:", sorted(p.name for p in out.glob("*.jar")))
     return 0
+
+
+def download_modrinth(slug: str, out_dir: pathlib.Path) -> pathlib.Path:
+    url = (f"https://api.modrinth.com/v2/project/{slug}/version"
+           "?loaders=%5B%22forge%22%5D&game_versions=%5B%221.20.1%22%5D")
+    body = curl(url)
+    versions = json.loads(body)
+    if not versions:
+        raise SystemExit(f"Modrinth: no forge 1.20.1 versions for {slug}")
+    ver = versions[0]
+    files = ver.get("files") or []
+    if not files:
+        raise SystemExit(f"Modrinth: no files in {slug} {ver.get('version_number')}")
+    f = next((x for x in files if x.get("primary")), files[0])
+    dest = out_dir / f["filename"]
+    print(f"modrinth {slug} {ver.get('version_number')} -> {f['filename']}", flush=True)
+    curl(f["url"], outfile=dest)
+    if not dest.exists() or dest.stat().st_size == 0:
+        raise SystemExit(f"download failed or empty: {dest}")
+    print(f"  saved {dest} ({dest.stat().st_size} bytes)", flush=True)
+    return dest
 
 
 if __name__ == "__main__":

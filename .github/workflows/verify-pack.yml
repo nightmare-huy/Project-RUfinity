@@ -3,9 +3,10 @@ name: Verify RU pack (in-game boot)
 # Три проверки в GitHub Actions:
 #  1) validate-pack — структура пака и покрытие ключей из SNBT сборки
 #  2) boot-server  — реальный запуск Minecraft 1.20.1 Forge dedicated server
-#                    с FTB Quests 2001.4.22 и квестами Project Infinity
+#                    с FTB Quests 2001.4.22, патченными SNBT-квестами сборки
 #  3) boot-client  — реальный запуск клиента игры (Xvfb + PrismLauncher,
-#                    офлайн-аккаунт), русский ресурс-пак включён, скриншот меню
+#                    офлайн-аккаунт), kubejs-оверлей + SNBT-патч + ресурс-пак;
+#                    kubejs-скрипт RUCHECK логирует живые I18n.get() значения
 
 on:
   workflow_dispatch:
@@ -13,11 +14,13 @@ on:
     paths:
       - "pack.mcmeta"
       - "assets/**"
+      - "*.zip"
       - ".github/**"
   pull_request:
     paths:
       - "pack.mcmeta"
       - "assets/**"
+      - "*.zip"
       - ".github/**"
 
 permissions:
@@ -84,12 +87,14 @@ jobs:
           java -jar forge-installer.jar --installServer server
           ls server
 
-      - name: Install mods, quests and RU pack
+      - name: Install mods, patched quests and RU pack
         run: |
           set -o pipefail
           python3 -u .github/scripts/fetch_mods.py --out server/mods 2>&1 | tee fetch-mods.log
           mkdir -p server/config/ftbquests
           cp -r upstream/config/ftbquests/quests server/config/ftbquests/quests
+          # SNBT patch: plain-English texts -> {ftbquests...} bindings
+          unzip -o Project-Infinity-0.1-RU-snbt-patch.zip -d server
           mkdir -p server/resourcepacks/ProjectInfinityRU
           cp pack.mcmeta server/resourcepacks/ProjectInfinityRU/
           cp -r assets server/resourcepacks/ProjectInfinityRU/
@@ -106,6 +111,9 @@ jobs:
           EOF
           echo "--- mods ---"; ls -la server/mods
           echo "--- quest files ---"; ls server/config/ftbquests/quests/chapters | head -20
+          echo "--- patched chapter check ---"
+          grep -c "ftbquests.chapter.functional_storage.quest25.description3" \
+            server/config/ftbquests/quests/chapters/functional_storage.snbt || true
 
       - name: Boot server, run console command, stop cleanly
         run: |
@@ -154,7 +162,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq xvfb scrot libgbm1 libegl1 libxkbcommon0 libpulse0 fonts-dejavu-core
 
-      - name: Fetch mods and build Prism instance with RU pack enabled
+      - name: Fetch mods and build Prism instance (overlay + SNBT + pack)
         run: |
           set -o pipefail
           mkdir -p build/mods
@@ -163,6 +171,9 @@ jobs:
             --mods-dir build/mods \
             --quests-dir upstream/config/ftbquests/quests \
             --pack-dir . \
+            --snbt-patch Project-Infinity-0.1-RU-snbt-patch.zip \
+            --kubejs-overlay Project-Infinity-0.1-RU-kubejs-overlay.zip \
+            --rucheck-script .github/scripts/ru_check.js \
             --out build/ProjectInfinityRU.zip
 
       - name: Download and extract PrismLauncher
@@ -174,7 +185,7 @@ jobs:
           ls squashfs-root | head -20
           test -x squashfs-root/AppRun
 
-      - name: Import instance, launch client offline, take screenshots
+      - name: Import instance, launch client offline, wait for RUCHECK
         run: |
           set -x
           export DISPLAY=:99
@@ -191,24 +202,33 @@ jobs:
           INSTANCE="$(find "$PRISM_DIR/instances" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n1 | xargs -r basename)"
           echo "INSTANCE=$INSTANCE"
           test -n "$INSTANCE"
-          timeout -k 15 780 "$BIN" --dir "$PRISM_DIR" --launch "$INSTANCE" --offline CiTester > prism-launch.log 2>&1 &
+          timeout -k 15 1500 "$BIN" --dir "$PRISM_DIR" --launch "$INSTANCE" --offline CiTester > prism-launch.log 2>&1 &
           echo $! > prism.pid
-          LOG=""
-          for i in $(seq 1 72); do
+          MENU=0; PROBE=0; LOG=""
+          for i in $(seq 1 120); do
             sleep 10
             CAND="$(find "$PRISM_DIR/instances" -path '*/minecraft/logs/latest.log' 2>/dev/null | head -n1)"
             if [ -n "$CAND" ]; then LOG="$CAND"; fi
-            if [ -n "$LOG" ] && grep -q "Sound engine started" "$LOG"; then
-              echo "main menu reached (log: $LOG)"
+            if [ -n "$LOG" ] && [ "$MENU" = 0 ] && grep -q "Sound engine started" "$LOG"; then
+              MENU=1; echo "main menu reached at iter $i"
+            fi
+            if [ -n "$LOG" ] && grep -q "RUCHECK|t" "$LOG"; then
+              PROBE=1; echo "RUCHECK probe dumps seen at iter $i"
+              # wait a bit more so later dumps (t1..t7) also land
+              sleep 30
               break
             fi
+            if [ $((i % 6)) = 0 ] && [ -n "$LOG" ]; then
+              echo "--- iter $i log tail ---"; tail -n 5 "$LOG" || true
+            fi
             if ! kill -0 "$(cat prism.pid)" 2>/dev/null; then
-              echo "launcher process exited early"
+              echo "launcher process exited early at iter $i"
               break
             fi
           done
-          echo "LOG=$LOG"
+          echo "LOG=$LOG MENU=$MENU PROBE=$PROBE"
           if [ -n "$LOG" ]; then
+            grep "RUCHECK" "$LOG" | head -60 || true
             tail -n 80 "$LOG" || true
             cp "$LOG" client-latest.log || true
           fi
@@ -224,12 +244,13 @@ jobs:
           kill "$(cat xvfb.pid)" 2>/dev/null || true
           exit 0
 
-      - name: Verify client boot from log and screenshots
+      - name: Verify client boot, RUCHECK values and screenshots
         run: |
           LOG="$(find prism-data/instances -path '*/minecraft/logs/latest.log' 2>/dev/null | head -n1)"
           echo "client log: $LOG"
           python3 .github/scripts/check_client_log.py \
             --log "$LOG" \
+            --pack-ru assets/ftbquests/lang/ru_ru.json \
             --screenshot client-menu.png client-menu-2.png
 
       - name: Upload client artifacts (screenshots and logs)
@@ -248,54 +269,3 @@ jobs:
             prism-help.txt
             prism-data/instances/*/minecraft/logs/latest.log
             prism-data/instances/*/minecraft/crash-reports/*.txt
-
-  push-diagnostics:
-    name: Push CI diagnostics to ci-diagnostics branch
-    if: >-
-      failure() &&
-      (needs.boot-server.result == 'failure' || needs.boot-client.result == 'failure')
-    needs: [boot-server, boot-client]
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - name: Download server logs artifact
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          name: server-logs
-          path: diag/server
-
-      - name: Download client logs artifact
-        continue-on-error: true
-        uses: actions/download-artifact@v4
-        with:
-          name: client-boot
-          path: diag/client
-
-      - name: Commit diagnostics to ci-diagnostics branch
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -x
-          mkdir -p work && cd work
-          git init -q
-          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
-          git fetch -q origin ci-diagnostics || true
-          git checkout -q -B ci-diagnostics origin/ci-diagnostics 2>/dev/null || git checkout -q --orphan ci-diagnostics
-          DEST="run-${{ github.run_id }}"
-          mkdir -p "$DEST/server" "$DEST/client"
-          cp -r "$GITHUB_WORKSPACE/diag/server/." "$DEST/server/" 2>/dev/null || true
-          cp -r "$GITHUB_WORKSPACE/diag/client/." "$DEST/client/" 2>/dev/null || true
-          {
-            echo "workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-            echo "boot-server: ${{ needs.boot-server.result }}"
-            echo "boot-client: ${{ needs.boot-client.result }}"
-            echo "trigger sha: ${{ github.sha }}"
-          } > "$DEST/README.txt"
-          find "$DEST" -type f | head -50
-          git add -A
-          git -c user.name="github-actions[bot]" -c user.email="github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "CI diagnostics for run ${{ github.run_id }} (attempt ${{ github.run_attempt }})" || echo "nothing to commit"
-          git push origin ci-diagnostics
