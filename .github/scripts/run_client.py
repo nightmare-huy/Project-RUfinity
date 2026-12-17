@@ -194,20 +194,20 @@ def extract_natives(libs_dir: pathlib.Path, natives_dir: pathlib.Path):
 
 
 def rule_allows(entry):
+    """Vanilla semantics: last matching rule wins; feature-gated rules
+    never match (features off); os.name must be linux."""
     rules = entry.get("rules")
     if not rules:
         return True
-    allowed = False
+    allowed = None
     for r in rules:
         if "features" in r:
-            continue  # feature-gated args (quickPlay etc.) not enabled
-        if "os" in r:
-            continue  # approximate: include os-specific args (linux runner)
-        if r.get("action") == "allow":
-            allowed = True
-        elif r.get("action") == "disallow":
-            return False
-    return allowed
+            continue
+        osr = r.get("os") or {}
+        if "name" in osr and osr["name"] != "linux":
+            continue
+        allowed = r.get("action") == "allow"
+    return False if allowed is None else allowed
 
 
 def main() -> int:
@@ -300,9 +300,10 @@ def main() -> int:
         return ok
 
     jars = []
+    skipped = []
     for lib in merged.values():
         if not lib_allowed(lib):
-            ann("notice", "lib skipped by rules", str(lib.get('name')))
+            skipped.append(str(lib.get('name')))
             continue
         art = (lib.get("downloads") or {}).get("artifact") or {}
         rel = art.get("path")
@@ -323,7 +324,8 @@ def main() -> int:
         if j not in jars:
             jars.append(j)
     classpath = os.pathsep.join(jars)
-    ann("notice", "classpath jars", f"{len(jars)} jars from version json")
+    ann("notice", "classpath jars",
+        f"{len(jars)} jars; skipped by rules: {'; '.join(skipped[:6])} (+{max(0, len(skipped) - 6)})")
     for probe in ("log4j", "client-1.20.1", "forge-1.20.1-47"):
         hits = [j for j in jars if probe in j][:3]
         if hits:
@@ -412,27 +414,20 @@ def main() -> int:
                     ann("warning", "vanilla natives extract failed", f"{name}: {e}")
         ann("notice", "vanilla natives classifiers", f"extracted from {vnat} jars")
     extract_natives(libs_dir, natives_dir)
-    # text2speech natives (libflite.so): search EVERY jar under libraries/
-    # for the entry and extract it (the jar that carries it is annotated).
+    # text2speech natives (libflite.so): dump the vanilla library entry
+    # structure so the exact natives delivery mechanism is visible.
     flite = natives_dir / "libflite.so"
+    if vanilla_data:
+        hits = [l for l in vanilla_data.get("libraries", [])
+                if "text2speech" in (l.get("name") or "")]
+        dump = []
+        for l in hits:
+            d = l.get("downloads") or {}
+            dump.append(f"name={l.get('name')} rules={json.dumps(l.get('rules'))[:120]} "
+                        f"art={'artifact' in d} classifiers={sorted((d.get('classifiers') or {}).keys())}")
+        ann("notice", "text2speech vanilla entries", " | ".join(dump)[:400] or "none")
     if not flite.exists():
-        import zipfile as _zip2
-        found_in = []
-        scanned = 0
-        for jar in sorted(libs_dir.rglob("*.jar")):
-            scanned += 1
-            try:
-                with _zip2.ZipFile(jar) as nz:
-                    for entry in nz.namelist():
-                        if entry.endswith("libflite.so"):
-                            (natives_dir / pathlib.Path(entry).name).write_bytes(nz.read(entry))
-                            found_in.append(f"{jar.name}:{entry}")
-            except Exception:  # noqa: BLE001
-                continue
-        ann("notice", "flite hunt",
-            f"scanned={scanned} found_in={found_in[:3]} ok={flite.exists()}")
-        if not flite.exists():
-            ann("error", "flite still missing", "no jar under libraries contains libflite.so")
+        ann("error", "flite still missing", "libflite.so not in natives dir")
     names = sorted(p.name for p in natives_dir.iterdir()) if natives_dir.exists() else []
     ann("notice", "natives dir contents", f"{len(names)} files, flite={'libflite.so' in names}: {names[:10]}")
     if not any(a.startswith("-Djava.library.path=") for a in jvm_args):
