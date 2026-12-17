@@ -26,9 +26,27 @@ PROJECTS = [
 
 
 def get_json(url: str):
-    req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.loads(r.read().decode("utf-8"))
+    print(f"GET {url}", flush=True)
+    last_err = None
+    for attempt in range(5):
+        try:
+            req = urllib.request.Request(url, headers=UA)
+            with urllib.request.urlopen(req, timeout=60) as r:
+                body = r.read().decode("utf-8")
+            return json.loads(body)
+        except urllib.error.HTTPError as e:
+            detail = ""
+            try:
+                detail = e.read().decode("utf-8", "replace")[:300]
+            except Exception:  # noqa: BLE001
+                pass
+            last_err = f"HTTP {e.code} {e.reason}: {detail}"
+            print(f"  attempt {attempt + 1} failed: {last_err}", flush=True)
+        except Exception as e:  # noqa: BLE001
+            last_err = f"{type(e).__name__}: {e}"
+            print(f"  attempt {attempt + 1} failed: {last_err}", flush=True)
+        time.sleep(3 * (attempt + 1))
+    raise SystemExit(f"Modrinth API request failed after retries: {last_err}")
 
 
 def download(url: str, dest: pathlib.Path):

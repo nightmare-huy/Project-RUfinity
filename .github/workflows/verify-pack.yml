@@ -154,8 +154,9 @@ jobs:
 
       - name: Fetch mods and build Prism instance with RU pack enabled
         run: |
+          set -o pipefail
           mkdir -p build/mods
-          python3 .github/scripts/fetch_mods.py --out build/mods
+          python3 -u .github/scripts/fetch_mods.py --out build/mods 2>&1 | tee fetch-mods.log
           python3 .github/scripts/build_client_instance.py \
             --mods-dir build/mods \
             --quests-dir upstream/config/ftbquests/quests \
@@ -237,6 +238,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
           path: |
+            fetch-mods.log
             client-menu.png
             client-menu-2.png
             client-latest.log
