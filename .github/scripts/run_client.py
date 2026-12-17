@@ -225,9 +225,12 @@ def main() -> int:
     arguments = vdata.get("arguments", {})
     jvm_tpl = arguments.get("jvm", [])
     game_tpl = arguments.get("game", [])
-    ann("notice", "launch target",
-        " ".join(game_tpl[max(0, i - 1):i + 2]) if "--launchTarget" in game_tpl
-        else "(no --launchTarget in game args)")
+    if "--launchTarget" in game_tpl:
+        i = game_tpl.index("--launchTarget")
+        ann("notice", "launch target",
+            " ".join(str(x) for x in game_tpl[max(0, i - 1):i + 2]))
+    else:
+        ann("notice", "launch target", "(no --launchTarget in game args)")
 
     jars = sorted(str(p) for p in libs_dir.rglob("*.jar"))
     classpath = os.pathsep.join(jars)
@@ -389,4 +392,14 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        raise SystemExit(main())
+    except SystemExit:
+        raise
+    except Exception:
+        import traceback
+        tb = traceback.format_exc()
+        print(tb, flush=True)
+        for line in tb.strip().splitlines()[-8:]:
+            ann("error", "run_client traceback", line[:300])
+        raise SystemExit(1)
