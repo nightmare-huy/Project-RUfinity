@@ -1,0 +1,31 @@
+Call to org.freedesktop.portal.Settings.ReadAll failed QDBusError("org.freedesktop.DBus.Error.ServiceUnknown", "The name org.freedesktop.portal.Desktop was not provided by any .service files")
+Usage: /home/runner/work/Project-RUfinity/Project-RUfinity/squashfs-root/bin/prismlauncher [options] [URL...]
+Prism Launcher
+
+Options:
+  -d, --dir <directory>    Use a custom path as application root (use '.' for
+                           current directory)
+  -l, --launch <instance>  Launch the specified instance (by instance ID)
+  -s, --server <address>   Join the specified server on launch (only valid in
+                           combination with --launch)
+  -w, --world <world>      Join the specified world on launch (only valid in
+                           combination with --launch)
+  -a, --profile <profile>  Use the account specified by its profile name (only
+                           valid in combination with --launch)
+  -o, --offline <offline>  Launch offline, with given player name (only valid
+                           in combination with --launch)
+  --alive                  Write a small 'live.check' file after the launcher
+                           starts
+  --show-window            Show the main launcher window (useful in combination
+                           with --launch)
+  -I, --import <url>       Import instance or resource from specified local
+                           path or URL
+  --show <show>            Opens the window for the specified instance (by
+                           instance ID)
+  -h, --help               Displays help on commandline options.
+  --help-all               Displays help, including generic Qt options.
+  -v, --version            Displays version information.
+
+Arguments:
+  URL                      Import the resource(s) at the given URL(s) (same as
+                           -I / --import)
