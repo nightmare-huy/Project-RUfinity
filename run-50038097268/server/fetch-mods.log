@@ -1,0 +1,18 @@
+PROBE https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests/ -> HTTP:200 exit=0 err='' len=25967
+  body[:400]="<!DOCTYPE html>\n<html lang='en'>\n    <head>\n        <title>Index of /releases/dev/ftb/mods/ftb-quests/</title>\n        <meta charset='utf-8'>\n        <base href='/releases/dev/ftb/mods/ftb-quests/'>\n        <style>\n        li {\n            padding: 2px 10px;\n        }\n        .back::marker {\n            content: '🔙';\n        }\n        .directory::marker {\n            content: '📁';\n        }\n      "
+PROBE https://maven.ftb.dev/releases/dev/ftb/mods/ftb-library/ -> HTTP:200 exit=0 err='' len=22662
+  body[:400]="<!DOCTYPE html>\n<html lang='en'>\n    <head>\n        <title>Index of /releases/dev/ftb/mods/ftb-library/</title>\n        <meta charset='utf-8'>\n        <base href='/releases/dev/ftb/mods/ftb-library/'>\n        <style>\n        li {\n            padding: 2px 10px;\n        }\n        .back::marker {\n            content: '🔙';\n        }\n        .directory::marker {\n            content: '📁';\n        }\n    "
+PROBE https://maven.ftb.dev/releases/dev/ftb/mods/ftb-teams/ -> HTTP:200 exit=0 err='' len=11414
+  body[:400]="<!DOCTYPE html>\n<html lang='en'>\n    <head>\n        <title>Index of /releases/dev/ftb/mods/ftb-teams/</title>\n        <meta charset='utf-8'>\n        <base href='/releases/dev/ftb/mods/ftb-teams/'>\n        <style>\n        li {\n            padding: 2px 10px;\n        }\n        .back::marker {\n            content: '🔙';\n        }\n        .directory::marker {\n            content: '📁';\n        }\n        "
+PROBE https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests/2001.4.22/ -> HTTP:200 exit=0 err='' len=2807
+  jar hrefs (2): ['./ftb-quests-2001.4.22.jar', './ftb-quests-2001.4.22-sources.jar']
+PROBE https://maven.architectury.dev/dev/architectury/architectury-forge/maven-metadata.xml -> HTTP:200 exit=0 err='' len=7112
+PROBE https://maven.architectury.dev/dev/architectury/architectury-forge/ -> HTTP:302 exit=0 err='' len=136
+  body[:400]='<html>\n<head><title>302 Found</title></head>\n<body>\n<center><h1>302 Found</h1></center>\n<hr><center>cloudflare</center>\n</body>\n</html>\n'
+ftb-quests: GET https://api.modrinth.com/v2/project/ftb-quests/version?game_versions=%5B%221.20.1%22%5D&loaders=%5B%22forge%22%5D
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) -H Accept: application/json https://api.modrinth.com/v2/project/ftb-quests/version?game_versions=%5B%221.20.1%22%5D&loaders=%5B%22forge%22%5D
+GET https://api.modrinth.com/v2/project/ftb-quests/version?game_versions=%5B%221.20.1%22%5D&loaders=%5B%22forge%22%5D failed (curl exit 22):
+curl: (22) The requested URL returned error: 404
+curl: (22) The requested URL returned error: 404
+curl: (22) The requested URL returned error: 404
+curl: (22) The requested URL returned error: 404
