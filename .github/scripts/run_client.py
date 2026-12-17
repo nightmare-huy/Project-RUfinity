@@ -154,26 +154,24 @@ def fallback_download_libraries(forge_dir: pathlib.Path, game_dir: pathlib.Path,
                 ann("warning", "lib download failed", f"{name} {url}: {e}")
         # natives (linux): download classifier jar and extract shared libs
         classifiers = (downloads.get("classifiers") or {})
-        nat = classifiers.get("natives-linux")
-        if nat and name.startswith("org.lwjgl"):
-            nrel, _ = maven_path(name.rsplit(":", 1)[0] + ":natives-linux") \
-                if name.count(":") == 2 else (None, None)
-            if nrel:
-                ndest = libs_dir / nrel
-                if not ndest.exists():
-                    try:
-                        fetch(nat["url"], ndest)
-                    except Exception:
-                        pass
-                if ndest.exists():
-                    try:
-                        with _zip.ZipFile(ndest) as nz:
-                            for entry in nz.namelist():
-                                if entry.endswith((".so", ".dylib")):
-                                    out = natives_dir / pathlib.Path(entry).name
-                                    out.write_bytes(nz.read(entry))
-                    except Exception:
-                        pass
+        nat = classifiers.get("natives-linux") or classifiers.get("natives")
+        if nat and name.count(":") == 2:
+            nrel, _ = maven_path(name + ":natives-linux")
+            ndest = libs_dir / nrel
+            if not ndest.exists():
+                try:
+                    fetch(nat["url"], ndest)
+                except Exception as e:  # noqa: BLE001
+                    ann("warning", "natives download failed", f"{name}: {e}")
+            if ndest.exists():
+                try:
+                    with _zip.ZipFile(ndest) as nz:
+                        for entry in nz.namelist():
+                            if entry.endswith((".so", ".dylib")):
+                                out = natives_dir / pathlib.Path(entry).name
+                                out.write_bytes(nz.read(entry))
+                except Exception as e:  # noqa: BLE001
+                    ann("warning", "natives extract failed", f"{name}: {e}")
     ann("notice", "fallback libraries", f"downloaded {total} new jars")
 
 
@@ -201,6 +199,8 @@ def rule_allows(entry):
         return True
     allowed = False
     for r in rules:
+        if "features" in r:
+            continue  # feature-gated args (quickPlay etc.) not enabled
         if "os" in r:
             continue  # approximate: include os-specific args (linux runner)
         if r.get("action") == "allow":
@@ -342,6 +342,8 @@ def main() -> int:
         "${game_directory}": str(game_dir),
         "${assets_root}": str(game_dir / "assets"),
         "${asset_index_name}": "1.20.1",
+        "${assets_index_name}": "1.20.1",
+        "${auth_xuid}": "0",
         "${auth_player_name}": args.username,
         "${auth_uuid}": "123e4567-e89b-12d3-a456-426614174000",
         "${auth_access_token}": "0",
