@@ -472,6 +472,16 @@ def main() -> int:
            if re.search(r"Exception|Caused by:|ERROR.*(Mod|mod)", l)]
     for l in exc[:5]:
         ann("error", "client error line", l[:300])
+    # deeper cause: lines following the first InvocationTargetException
+    idx = next((i for i, l in enumerate(out_lines)
+                if "InvocationTargetException" in l), None)
+    if idx is not None:
+        for l in out_lines[idx:idx + 14]:
+            ann("error", "invocation cause", l.strip()[:300])
+    cause_lines = [l.strip() for l in logtxt.splitlines()
+                   if "Caused by:" in l]
+    for l in cause_lines[:6]:
+        ann("error", "latest.log caused-by", l[:300])
     ann("notice", "screenshots", f"menu.png={shot1} menu-2.png={shot2}")
     print(f"menu={menu} probe={probe} fatal={fatal}", flush=True)
     if menu and probe:
