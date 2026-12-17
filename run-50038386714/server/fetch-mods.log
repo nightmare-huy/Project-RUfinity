@@ -1,0 +1,19 @@
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests/2001.4.22/
+ftb-quests 2001.4.22 -> ftb-quests-2001.4.22.jar
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) -o server/mods/ftb-quests-2001.4.22.jar https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests/2001.4.22/ftb-quests-2001.4.22.jar
+  saved server/mods/ftb-quests-2001.4.22.jar (1217170 bytes)
+  jar type: unknown
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) https://maven.ftb.dev/releases/dev/ftb/mods/ftb-library/maven-metadata.xml
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) https://maven.ftb.dev/releases/dev/ftb/mods/ftb-library/2001.2.13/
+ftb-library 2001.2.13 -> ftb-library-2001.2.13.jar
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) -o server/mods/ftb-library-2001.2.13.jar https://maven.ftb.dev/releases/dev/ftb/mods/ftb-library/2001.2.13/ftb-library-2001.2.13.jar
+  saved server/mods/ftb-library-2001.2.13.jar (763650 bytes)
+  jar type: unknown
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) https://maven.ftb.dev/releases/dev/ftb/mods/ftb-teams/maven-metadata.xml
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) https://maven.ftb.dev/releases/dev/ftb/mods/ftb-teams/2001.3.2/
+ftb-teams 2001.3.2 -> ftb-teams-2001.3.2.jar
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) -o server/mods/ftb-teams-2001.3.2.jar https://maven.ftb.dev/releases/dev/ftb/mods/ftb-teams/2001.3.2/ftb-teams-2001.3.2.jar
+  saved server/mods/ftb-teams-2001.3.2.jar (246310 bytes)
+  jar type: unknown
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) https://maven.architectury.dev/dev/architectury/architectury-forge/maven-metadata.xml
+no +1.20.1 versions in Architectury metadata
