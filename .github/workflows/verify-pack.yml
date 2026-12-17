@@ -182,9 +182,16 @@ jobs:
           curl -fL -o forge-installer.jar \
             https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar
           mkdir -p build/forge-client
-          if ! java -jar forge-installer.jar --installClient build/forge-client > forge-client-install.log 2>&1; then
-            echo "::error title=forge client install failed::exit non-zero"
-            grep -iE "error|exception|failed|caused|unable" forge-client-install.log | head -12 | while IFS= read -r l; do echo "::error title=forge-install::$(echo "$l" | cut -c1-300)"; done
+          OK=0
+          for attempt in 1 2 3; do
+            if java -jar forge-installer.jar --installClient build/forge-client > forge-client-install.log 2>&1; then
+              OK=1; echo "forge client install OK on attempt $attempt"; break
+            fi
+            echo "::error title=forge install attempt failed::attempt $attempt"
+            grep -iE "exception|caused by|error|failed|timeout|reset|denied|unable" forge-client-install.log | head -12 | while IFS= read -r l; do echo "::error title=forge-install::$(echo "$l" | cut -c1-300)"; done
+            grep -A6 -m1 -iE "exception" forge-client-install.log | while IFS= read -r l; do echo "::error title=forge-install-exc::$(echo "$l" | cut -c1-300)"; done
+          done
+          if [ "$OK" != 1 ]; then
             tail -n 15 forge-client-install.log | while IFS= read -r l; do echo "::error title=forge-install-tail::$(echo "$l" | cut -c1-300)"; done
             exit 1
           fi
