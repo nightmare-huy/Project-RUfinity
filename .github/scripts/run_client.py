@@ -472,23 +472,21 @@ def main() -> int:
            if re.search(r"Exception|Caused by:|ERROR.*(Mod|mod)", l)]
     for l in exc[:5]:
         ann("error", "client error line", l[:300])
-    # deeper cause: lines following the first InvocationTargetException
-    idx = next((i for i, l in enumerate(out_lines)
-                if "InvocationTargetException" in l), None)
-    if idx is not None:
-        for l in out_lines[idx:idx + 14]:
-            ann("error", "invocation cause", l.strip()[:300])
-    cause_lines = [l.strip() for l in logtxt.splitlines()
-                   if "Caused by:" in l]
-    for l in cause_lines[:6]:
-        ann("error", "latest.log caused-by", l[:300])
-    fatal_lines = [l.strip() for l in logtxt.splitlines()
+    # deeper cause: lines following the LAST "Caused by:" in stdout/log
+    combined = logtxt.splitlines() if logtxt.strip() else out_lines
+    ann("notice", "log source", f"latest.log={'yes' if logtxt.strip() else 'no'} stdout_lines={len(out_lines)}")
+    caused_idx = [i for i, l in enumerate(combined) if "Caused by:" in l]
+    if caused_idx:
+        i = caused_idx[-1]
+        for l in combined[i:i + 18]:
+            ann("error", "deepest cause", l.strip()[:300])
+    fatal_lines = [l.strip() for l in combined
                    if re.search(r"\] \[(main|Render thread|ModLoader|Worker-Main-[0-9]+)/(FATAL|ERROR)\]", l)]
     for l in fatal_lines[:8]:
-        ann("error", "latest.log fatal", l[:300])
-    tail_lines = [l.strip() for l in logtxt.splitlines() if l.strip()]
-    for l in tail_lines[-14:]:
-        ann("error", "latest.log tail", l[:300])
+        ann("error", "fatal line", l[:300])
+    tail_lines = [l.strip() for l in combined if l.strip()]
+    for l in tail_lines[-12:]:
+        ann("error", "log tail", l[:300])
     ann("notice", "screenshots", f"menu.png={shot1} menu-2.png={shot2}")
     print(f"menu={menu} probe={probe} fatal={fatal}", flush=True)
     if menu and probe:
