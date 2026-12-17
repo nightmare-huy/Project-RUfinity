@@ -1,0 +1,7 @@
+ftb-quests: GET https://api.modrinth.com/v2/project/ftb-quests/version?game_versions=%5B%221.20.1%22%5D&loaders=%5B%22forge%22%5D
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) -H Accept: application/json https://api.modrinth.com/v2/project/ftb-quests/version?game_versions=%5B%221.20.1%22%5D&loaders=%5B%22forge%22%5D
+GET https://api.modrinth.com/v2/project/ftb-quests/version?game_versions=%5B%221.20.1%22%5D&loaders=%5B%22forge%22%5D failed (curl exit 22):
+curl: (22) The requested URL returned error: 404
+curl: (22) The requested URL returned error: 404
+curl: (22) The requested URL returned error: 404
+curl: (22) The requested URL returned error: 404
