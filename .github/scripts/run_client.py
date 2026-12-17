@@ -177,6 +177,24 @@ def fallback_download_libraries(forge_dir: pathlib.Path, game_dir: pathlib.Path,
     ann("notice", "fallback libraries", f"downloaded {total} new jars")
 
 
+def extract_natives(libs_dir: pathlib.Path, natives_dir: pathlib.Path):
+    import zipfile as _zip
+    natives_dir.mkdir(parents=True, exist_ok=True)
+    jars = sorted(libs_dir.rglob("*natives-linux*.jar"))
+    extracted = []
+    for jar in jars:
+        try:
+            with _zip.ZipFile(jar) as z:
+                for entry in z.namelist():
+                    if entry.endswith((".so", ".dylib")):
+                        out = natives_dir / pathlib.Path(entry).name
+                        out.write_bytes(z.read(entry))
+                        extracted.append(out.name)
+        except Exception as e:  # noqa: BLE001
+            ann("warning", "natives extract failed", f"{jar.name}: {e}")
+    ann("notice", "natives extracted", f"{len(extracted)} files from {len(jars)} jars: {extracted[:8]}")
+
+
 def rule_allows(entry):
     rules = entry.get("rules")
     if not rules:
@@ -356,6 +374,10 @@ def main() -> int:
 
     jvm_args = expand(jvm_tpl)
     game_args = expand(game_tpl)
+    extract_natives(libs_dir, natives_dir)
+    if not any(a.startswith("-Djava.library.path=") for a in jvm_args):
+        jvm_args.append(f"-Djava.library.path={natives_dir}")
+        ann("notice", "java.library.path added", str(natives_dir))
     has_cp_placeholder = any("${classpath}" in str(x) for x in jvm_tpl)
     if unknown:
         ann("warning", "unknown placeholders", ", ".join(sorted(unknown)))
