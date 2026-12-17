@@ -244,10 +244,54 @@ def main() -> int:
     else:
         ann("notice", "launch target", "(no --launchTarget in game args)")
 
-    jars = sorted(str(p) for p in libs_dir.rglob("*.jar"))
+    # Classpath from version-json libraries ONLY (filesystem glob would
+    # include installer tooling jars like ForgeAutoRenamingTool and cause
+    # JPMS split-package conflicts).
+    merged = {}
+    inherits = vdata.get("inheritsFrom")
+    if inherits:
+        manifest = json.loads(fetch(
+            "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
+        ver = next(v for v in manifest["versions"] if v["id"] == inherits)
+        vvanilla = json.loads(fetch(ver["url"]))
+        for lib in vvanilla.get("libraries", []):
+            n = lib.get("name", "")
+            merged[":".join(n.split(":")[:2])] = lib
+    for lib in vdata.get("libraries", []):
+        n = lib.get("name", "")
+        merged[":".join(n.split(":")[:2])] = lib
+
+    def lib_allowed(lib):
+        rules = lib.get("rules")
+        if not rules:
+            return True
+        ok = False
+        for r in rules:
+            osr = r.get("os") or {}
+            if osr.get("name") not in (None, "linux"):
+                continue
+            if r.get("action") == "allow":
+                ok = True
+            elif r.get("action") == "disallow":
+                ok = False
+        return ok
+
+    jars = []
+    for lib in merged.values():
+        if not lib_allowed(lib):
+            continue
+        art = (lib.get("downloads") or {}).get("artifact") or {}
+        rel = art.get("path")
+        if not rel:
+            rel, _ = maven_path(lib.get("name", ""))
+        p = libs_dir / rel
+        if p.exists():
+            jars.append(str(p))
+        else:
+            ann("warning", "classpath lib missing", f"{lib.get('name')} -> {rel}")
     classpath = os.pathsep.join(jars)
-    ann("notice", "classpath jars", f"{len(jars)} jars")
-    for probe in ("client-1.20.1", "forge-1.20.1-47", "1.20.1-client"):
+    ann("notice", "classpath jars", f"{len(jars)} jars from version json")
+    for probe in ("log4j", "client-1.20.1", "forge-1.20.1-47"):
         hits = [j for j in jars if probe in j][:3]
         if hits:
             ann("notice", f"jar probe {probe}", "; ".join(hits))
