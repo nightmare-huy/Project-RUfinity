@@ -69,27 +69,41 @@ def pick_version(versions, prefer_prefix):
 
 
 PROBE_URLS = [
-    "https://api.modrinth.com/v2/project/ftb-quests",
-    "https://api.modrinth.com/v2/project/ftb-library",
-    "https://api.modrinth.com/v2/project/ftb-teams",
-    "https://api.modrinth.com/v2/project/architectury",
-    "https://api.modrinth.com/v2/search?query=FTB%20Quests&limit=5",
-    "https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests-forge-mc1.20.1/maven-metadata.xml",
-    "https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests/maven-metadata.xml",
-    "https://maven.ftb.dev/releases/dev/ftb/mods/ftb-library-forge-mc1.20.1/maven-metadata.xml",
+    "https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests/",
+    "https://maven.ftb.dev/releases/dev/ftb/mods/ftb-library/",
+    "https://maven.ftb.dev/releases/dev/ftb/mods/ftb-teams/",
+    "https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests/2001.4.22/",
+    "https://maven.architectury.dev/dev/architectury/architectury-forge/maven-metadata.xml",
+    "https://maven.architectury.dev/dev/architectury/architectury-forge/",
 ]
 
 
 def probe() -> int:
-    """Print HTTP status + body snippet for candidate mod-source URLs."""
+    """Fetch candidate maven listings; print versions (2001.*) and jar hrefs."""
+    import re
     for url in PROBE_URLS:
         proc = subprocess.run(
             ["curl", "-sS", "-A", UA, "-w", "\nHTTP:%{http_code}", url],
-            capture_output=True, text=True, timeout=120)
-        body = (proc.stdout or "")[:600].replace("\n", "\\n")
+            capture_output=True, text=True, timeout=180)
+        out = proc.stdout or ""
+        body, _, status = out.partition("\nHTTP:")
         err = (proc.stderr or "").strip()[:200]
-        print(f"PROBE {url}\n  exit={proc.returncode} err={err!r}\n  body[:600]={body!r}",
+        print(f"PROBE {url} -> HTTP:{status.strip()} exit={proc.returncode} err={err!r} len={len(body)}",
               flush=True)
+        vers = re.findall(r"<version>([^<]+)</version>", body)
+        v2001 = [v for v in vers if v.startswith("2001.")]
+        if v2001:
+            print(f"  metadata 2001.* versions ({len(v2001)}): {v2001[:40]}", flush=True)
+        jars = re.findall(r'href="([^"]+\.jar)"', body)
+        if jars:
+            print(f"  jar hrefs ({len(jars)}): {jars[:40]}", flush=True)
+        dirs = re.findall(r'href="([0-9][^"/]*/)"', body)
+        if dirs:
+            interesting = [d for d in dirs if d.startswith("2001.4") or d.startswith("2001.2") or d.startswith("2001.1")]
+            print(f"  dir hrefs total={len(dirs)} interesting={interesting[:40]}", flush=True)
+            print(f"  dir hrefs sample(last 15): {dirs[-15:]}", flush=True)
+        if not (vers or jars or dirs):
+            print(f"  body[:400]={body[:400]!r}", flush=True)
     return 0
 
 
