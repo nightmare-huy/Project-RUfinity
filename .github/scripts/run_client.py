@@ -245,6 +245,9 @@ def main() -> int:
     unknown = set()
 
     subs = {
+        # must come before ${classpath} (prefix collision)
+        "${classpath_separator}": os.pathsep,
+        "${library_directory}": str(libs_dir) + "/",
         "${classpath}": classpath,
         "${natives_directory}": str(natives_dir),
         "${game_directory}": str(game_dir),
