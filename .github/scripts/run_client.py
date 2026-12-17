@@ -91,7 +91,8 @@ def maven_path(coord):
     return f"{group.replace('.', '/')}/{artifact}/{version}/{fname}", fname
 
 
-def fallback_download_libraries(forge_dir: pathlib.Path, game_dir: pathlib.Path):
+def fallback_download_libraries(forge_dir: pathlib.Path, game_dir: pathlib.Path,
+                                write_json: bool = True):
     """Populate libraries/ from Forge + Mojang version jsons (launcher-style)."""
     import zipfile as _zip
     libs_dir = forge_dir / "libraries"
@@ -110,8 +111,9 @@ def fallback_download_libraries(forge_dir: pathlib.Path, game_dir: pathlib.Path)
     vdata = json.loads(zf.read(vname))
     dest_dir = libs_dir / "net/minecraftforge/forge/1.20.1-47.4.10"
     dest_dir.mkdir(parents=True, exist_ok=True)
-    (dest_dir / "forge-1.20.1-47.4.10-client.json").write_text(
-        json.dumps(vdata), encoding="utf-8")
+    if write_json:
+        (dest_dir / "forge-1.20.1-47.4.10-client.json").write_text(
+            json.dumps(vdata), encoding="utf-8")
     libraries = list(vdata.get("libraries", []))
     # vanilla libraries/args are inherited; our direct launch uses forge json
     # arguments, but vanilla lib jars (assets handled separately) may be
@@ -215,7 +217,14 @@ def main() -> int:
         print("no version json from installer - using fallback downloader", flush=True)
         ann("notice", "fallback downloader", "installer produced no version json")
         fallback_download_libraries(forge_dir, game_dir)
-        cands = find_cands()
+    else:
+        # Installer output may miss some vanilla libraries; fill gaps
+        # (idempotent: correct-size files are skipped).
+        print("installer version json found - filling missing libraries via fallback", flush=True)
+        fallback_download_libraries(forge_dir, game_dir, write_json=False)
+    cands = find_cands()
+    # prefer installer's versions/ json over fallback copy
+    cands.sort(key=lambda p: (0 if "versions" in p.parts else 1, str(p)))
     if not cands:
         cands = sorted(forge_dir.rglob("*.json"))
     if not cands:
