@@ -527,6 +527,23 @@ def main() -> int:
         ann("notice", "RUCHECK sample", l.strip()[:250])
     # Lean failure diagnostics (GitHub caps annotations ~50/run):
     # stack traces live in stdout; structured lines may be in latest.log.
+    if not menu:
+        # natives/text2speech state at failure time (always visible block)
+        nat_names = sorted(p.name for p in natives_dir.iterdir()) if natives_dir.exists() else []
+        ann("error", "natives dir at failure", f"{len(nat_names)} files: {nat_names[:14]}")
+        nat_jars = sorted(p.name for p in libs_dir.rglob("*natives*.jar"))
+        ann("error", "natives jars on disk",
+            f"{len(nat_jars)}: {'; '.join(nat_jars[:10])}")
+        if vanilla_data:
+            hits = [l for l in vanilla_data.get("libraries", [])
+                    if "text2speech" in (l.get("name") or "")]
+            dump = []
+            for l in hits:
+                d = l.get("downloads") or {}
+                dump.append(f"{l.get('name')} rules={json.dumps(l.get('rules'))[:100]} "
+                            f"classifiers={sorted((d.get('classifiers') or {}).keys())} "
+                            f"art={bool((d.get('artifact') or {}).get('url'))}")
+            ann("error", "text2speech vanilla entries", (" | ".join(dump) or "none")[:380])
     stdout_lines = out_lines
     log_lines = logtxt.splitlines() if logtxt.strip() else stdout_lines
     caused_idx = [i for i, l in enumerate(stdout_lines) if "Caused by:" in l]
