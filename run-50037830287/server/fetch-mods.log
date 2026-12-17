@@ -1,0 +1,31 @@
+PROBE https://api.modrinth.com/v2/project/ftb-quests
+  exit=0 err=''
+  body[:600]='\\nHTTP:404'
+PROBE https://api.modrinth.com/v2/project/ftb-library
+  exit=0 err=''
+  body[:600]='\\nHTTP:404'
+PROBE https://api.modrinth.com/v2/project/ftb-teams
+  exit=0 err=''
+  body[:600]='\\nHTTP:404'
+PROBE https://api.modrinth.com/v2/project/architectury
+  exit=0 err=''
+  body[:600]='\\nHTTP:404'
+PROBE https://api.modrinth.com/v2/search?query=FTB%20Quests&limit=5
+  exit=0 err=''
+  body[:600]='{"hits":[{"project_id":"6Z1o0Fxu","project_type":"mod","all_project_types":["mod"],"slug":"ftb-quests-freeze-fix","author":"ol1v3","author_id":"dSn53j6E","organization":null,"organization_id":null,"title":"FTB Quests Freeze Fix","description":"Caches the FTB Quests menu on startup to prevent freezing in game!","categories":["fabric","forge","optimization"],"display_categories":["fabric","forge","optimization"],"versions":["1.20.1"],"downloads":1443986,"follows":22,"icon_url":"https://cdn.modrinth.com/data/6Z1o0Fxu/f563bb4562aea7356385c1e26f29db2f3a5a1695_96.webp","date_created":"2024-10-05T03:'
+PROBE https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests-forge-mc1.20.1/maven-metadata.xml
+  exit=0 err=''
+  body[:600]='<html lang="en">\\n    <head>\\n      <meta charset="UTF-8" />\\n      <title>Reposilite - 404 Not Found</title>\\n    </head>\\n    <style>\\n      body {\\n        height: calc(100vh - 170px);\\n        display: flex;\\n        justify-content: center;\\n        align-items: center;\\n        font-family: Arial, Helvetica, sans-serif;\\n      }\\n    \\n      .error-view {\\n        text-align: center;\\n        width: 100vh;\\n        height: 100px;\\n      }\\n    \\n      .spooky p {\\n        margin-top: 0;\\n        margin-bottom: 0;\\n        font-size: 1.2rem;\\n        font-weight: lighter;\\n      }\\n      \\n      a:link, a:visited {'
+PROBE https://maven.ftb.dev/releases/dev/ftb/mods/ftb-quests/maven-metadata.xml
+  exit=0 err=''
+  body[:600]='<?xml version="1.0" encoding="UTF-8"?>\\n<metadata>\\n  <groupId>dev.ftb.mods</groupId>\\n  <artifactId>ftb-quests</artifactId>\\n  <versioning>\\n    <latest>2101.1.41</latest>\\n    <release>2101.1.41</release>\\n    <versions>\\n      <version>1605.3.3-build.44</version>\\n      <version>1605.3.3-build.46</version>\\n      <version>1605.3.3-build.48</version>\\n      <version>1605.3.3-build.49</version>\\n      <version>1605.3.3-build.50</version>\\n      <version>1605.3.4-build.51</version>\\n      <version>1605.3.4-build.52</version>\\n      <version>1605.3.4-build.53</version>\\n      <version>1605.3.4-build.54</versio'
+PROBE https://maven.ftb.dev/releases/dev/ftb/mods/ftb-library-forge-mc1.20.1/maven-metadata.xml
+  exit=0 err=''
+  body[:600]='<html lang="en">\\n    <head>\\n      <meta charset="UTF-8" />\\n      <title>Reposilite - 404 Not Found</title>\\n    </head>\\n    <style>\\n      body {\\n        height: calc(100vh - 170px);\\n        display: flex;\\n        justify-content: center;\\n        align-items: center;\\n        font-family: Arial, Helvetica, sans-serif;\\n      }\\n    \\n      .error-view {\\n        text-align: center;\\n        width: 100vh;\\n        height: 100px;\\n      }\\n    \\n      .spooky p {\\n        margin-top: 0;\\n        margin-bottom: 0;\\n        font-size: 1.2rem;\\n        font-weight: lighter;\\n      }\\n      \\n      a:link, a:visited {'
+ftb-quests: GET https://api.modrinth.com/v2/project/ftb-quests/version?game_versions=%5B%221.20.1%22%5D&loaders=%5B%22forge%22%5D
+curl curl -fsSL --retry 3 --retry-all-errors --retry-delay 3 -A Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com) -H Accept: application/json https://api.modrinth.com/v2/project/ftb-quests/version?game_versions=%5B%221.20.1%22%5D&loaders=%5B%22forge%22%5D
+GET https://api.modrinth.com/v2/project/ftb-quests/version?game_versions=%5B%221.20.1%22%5D&loaders=%5B%22forge%22%5D failed (curl exit 22):
+curl: (22) The requested URL returned error: 404
+curl: (22) The requested URL returned error: 404
+curl: (22) The requested URL returned error: 404
+curl: (22) The requested URL returned error: 404
