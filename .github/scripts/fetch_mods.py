@@ -5,16 +5,19 @@ from Modrinth into the given output directory.
 FTB Quests itself is pinned to the 2001.4.22 line (the version shipped
 with Project Infinity 0.1) when such a version is available for 1.20.1;
 dependencies use the newest published 1.20.1 Forge builds.
+
+ HTTP is done via curl: it is present on GitHub runners and avoids any
+TLS-fingerprint based filtering that some CDNs apply to scripted clients.
 """
 import argparse
 import json
 import pathlib
+import subprocess
 import time
-import urllib.parse
-import urllib.request
 
 API = "https://api.modrinth.com/v2"
-UA = {"User-Agent": "Project-RUfinity-CI/1.0 (github.com/nightmare-huy/Project-RUfinity)"}
+# Modrinth requires a descriptive User-Agent: "<app>/<version> (<contact>)"
+UA = "Project-RUfinity-CI/1.0 (nightmare-huy@users.noreply.github.com)"
 
 # (modrinth slug, preferred version_number prefix or None)
 PROJECTS = [
@@ -25,42 +28,33 @@ PROJECTS = [
 ]
 
 
+def run_curl(args, what):
+    print(f"curl {' '.join(args)}", flush=True)
+    proc = subprocess.run(args, capture_output=True, text=True, timeout=600)
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "").strip()[:2000]
+        raise SystemExit(f"{what} failed (curl exit {proc.returncode}):\n{err}")
+    return proc.stdout
+
+
 def get_json(url: str):
-    print(f"GET {url}", flush=True)
-    last_err = None
-    for attempt in range(5):
-        try:
-            req = urllib.request.Request(url, headers=UA)
-            with urllib.request.urlopen(req, timeout=60) as r:
-                body = r.read().decode("utf-8")
-            return json.loads(body)
-        except urllib.error.HTTPError as e:
-            detail = ""
-            try:
-                detail = e.read().decode("utf-8", "replace")[:300]
-            except Exception:  # noqa: BLE001
-                pass
-            last_err = f"HTTP {e.code} {e.reason}: {detail}"
-            print(f"  attempt {attempt + 1} failed: {last_err}", flush=True)
-        except Exception as e:  # noqa: BLE001
-            last_err = f"{type(e).__name__}: {e}"
-            print(f"  attempt {attempt + 1} failed: {last_err}", flush=True)
-        time.sleep(3 * (attempt + 1))
-    raise SystemExit(f"Modrinth API request failed after retries: {last_err}")
+    out = run_curl([
+        "curl", "-fsSL", "--retry", "3", "--retry-all-errors",
+        "--retry-delay", "3", "-A", UA, "-H", "Accept: application/json",
+        url,
+    ], what=f"GET {url}")
+    return json.loads(out)
 
 
 def download(url: str, dest: pathlib.Path):
-    req = urllib.request.Request(url, headers=UA)
     tmp = dest.with_suffix(dest.suffix + ".part")
-    with urllib.request.urlopen(req, timeout=300) as r, open(tmp, "wb") as f:
-        while True:
-            chunk = r.read(1 << 20)
-            if not chunk:
-                break
-            f.write(chunk)
+    run_curl([
+        "curl", "-fL", "-sS", "--retry", "3", "--retry-all-errors",
+        "--retry-delay", "3", "-A", UA, "-o", str(tmp), url,
+    ], what=f"download {url}")
     tmp.rename(dest)
     if dest.stat().st_size == 0:
-        raise RuntimeError(f"downloaded empty file: {dest}")
+        raise SystemExit(f"downloaded empty file: {dest}")
 
 
 def pick_version(versions, prefer_prefix):
@@ -84,31 +78,33 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
 
     for slug, prefix in PROJECTS:
-        query = urllib.parse.urlencode({
-            "game_versions": json.dumps([args.mc_version]),
-            "loaders": json.dumps(["forge"]),
-        })
-        versions = get_json(f"{API}/project/{slug}/version?{query}")
+        query = ("game_versions=" + json.dumps([args.mc_version])
+                 + "&loaders=" + json.dumps(["forge"]))
+        import urllib.parse
+        url = f"{API}/project/{slug}/version?{urllib.parse.quote(query, safe='=&')}"
+        print(f"{slug}: GET {url}", flush=True)
+        versions = get_json(url)
         if not versions:
             raise SystemExit(f"no Forge {args.mc_version} versions found for {slug}")
         version = pick_version(versions, prefix)
         file = next((f for f in version["files"] if f.get("primary")),
                     version["files"][0])
         dest = out / file["filename"]
-        print(f"{slug}: {version['version_number']} -> {file['filename']}")
+        print(f"{slug}: {version['version_number']} -> {file['filename']} ({file['url']})",
+              flush=True)
         last_err = None
         for attempt in range(3):
             try:
                 download(file["url"], dest)
                 last_err = None
                 break
-            except Exception as e:  # noqa: BLE001
+            except SystemExit as e:
                 last_err = e
-                print(f"  retry {attempt + 1}: {e}")
+                print(f"  retry {attempt + 1}: {e}", flush=True)
                 time.sleep(5)
         if last_err:
-            raise SystemExit(f"failed to download {file['url']}: {last_err}")
-        print(f"  saved {dest} ({dest.stat().st_size} bytes)")
+            raise last_err
+        print(f"  saved {dest} ({dest.stat().st_size} bytes)", flush=True)
 
     print("MODS OK:", sorted(p.name for p in out.glob("*.jar")))
     return 0

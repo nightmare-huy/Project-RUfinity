@@ -246,3 +246,54 @@ jobs:
             prism-help.txt
             prism-data/instances/*/minecraft/logs/latest.log
             prism-data/instances/*/minecraft/crash-reports/*.txt
+
+  push-diagnostics:
+    name: Push CI diagnostics to ci-diagnostics branch
+    if: >-
+      failure() &&
+      (needs.boot-server.result == 'failure' || needs.boot-client.result == 'failure')
+    needs: [boot-server, boot-client]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Download server logs artifact
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: server-logs
+          path: diag/server
+
+      - name: Download client logs artifact
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: client-boot
+          path: diag/client
+
+      - name: Commit diagnostics to ci-diagnostics branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -x
+          mkdir -p work && cd work
+          git init -q
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+          git fetch -q origin ci-diagnostics || true
+          git checkout -q -B ci-diagnostics origin/ci-diagnostics 2>/dev/null || git checkout -q --orphan ci-diagnostics
+          DEST="run-${{ github.run_id }}"
+          mkdir -p "$DEST/server" "$DEST/client"
+          cp -r "$GITHUB_WORKSPACE/diag/server/." "$DEST/server/" 2>/dev/null || true
+          cp -r "$GITHUB_WORKSPACE/diag/client/." "$DEST/client/" 2>/dev/null || true
+          {
+            echo "workflow run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "boot-server: ${{ needs.boot-server.result }}"
+            echo "boot-client: ${{ needs.boot-client.result }}"
+            echo "trigger sha: ${{ github.sha }}"
+          } > "$DEST/README.txt"
+          find "$DEST" -type f | head -50
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "CI diagnostics for run ${{ github.run_id }} (attempt ${{ github.run_attempt }})" || echo "nothing to commit"
+          git push origin ci-diagnostics
