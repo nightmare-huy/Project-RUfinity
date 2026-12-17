@@ -195,7 +195,15 @@ jobs:
           PRISM_DIR="$PWD/prism-data"
           mkdir -p "$PRISM_DIR"
           BIN="$PWD/squashfs-root/AppRun"
+          # Prism scans /usr/lib/jvm for Java; setup-java puts Temurin elsewhere.
+          java -version 2>&1 | head -1 | sed 's/^/::notice title=java-version::/' || true
+          echo "::notice title=JAVA_HOME::${JAVA_HOME:-unset}"
+          if [ -n "$JAVA_HOME" ] && [ ! -e /usr/lib/jvm/java-17-openjdk-amd64 ]; then
+            sudo ln -s "$JAVA_HOME" /usr/lib/jvm/java-17-openjdk-amd64 || true
+          fi
+          ls /usr/lib/jvm 2>/dev/null | while IFS= read -r l; do echo "::notice title=jvm-dir::$l"; done
           "$BIN" --help > prism-help.txt 2>&1 || true
+          grep -m 30 . prism-help.txt | while IFS= read -r l; do echo "::notice title=prism-help::$(echo "$l" | cut -c1-250)"; done
           # Manual instance layout (same result as --import, but deterministic
           # and cannot hang on Prism meta/icon downloads):
           INSTANCE="ProjectInfinityRU"
@@ -231,6 +239,9 @@ jobs:
             fi
             if ! kill -0 "$(cat prism.pid)" 2>/dev/null; then
               echo "launcher process exited early at iter $i"
+              echo "::error title=prism exited early::iter $i"
+              grep -iE "error|failed|exception|unable|java|launch|instance" prism-launch.log 2>/dev/null | head -15 | while IFS= read -r l; do echo "::error title=prism-launch::$(echo "$l" | cut -c1-300)"; done
+              tail -n 10 prism-launch.log 2>/dev/null | while IFS= read -r l; do echo "::error title=prism-launch-tail::$(echo "$l" | cut -c1-300)"; done
               break
             fi
           done
@@ -259,9 +270,10 @@ jobs:
           if [ -z "$LOG" ]; then
             echo "::error title=client log not found::no latest.log under prism-data; instance tree:"
             find prism-data/instances -maxdepth 3 2>/dev/null | head -30 || true
-            echo "--- prism-launch.log tail ---"
+            echo "--- prism-launch.log grep ---"
+            grep -iE "error|failed|exception|unable|java|launch|instance|download" prism-launch.log 2>/dev/null | head -25 || true
             tail -n 30 prism-launch.log 2>/dev/null || true
-            tail -n 5 prism-launch.log 2>/dev/null | while IFS= read -r l; do
+            grep -iE "error|failed|exception|unable|java|launch|instance|download" prism-launch.log 2>/dev/null | head -15 | while IFS= read -r l; do
               echo "::error title=prism-launch::$(echo "$l" | cut -c1-300)"
             done
           fi
