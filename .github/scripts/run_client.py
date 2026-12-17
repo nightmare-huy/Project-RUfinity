@@ -382,9 +382,28 @@ def main() -> int:
     jvm_args = expand(jvm_tpl)
     game_args = expand(game_tpl)
     extract_natives(libs_dir, natives_dir)
+    # text2speech natives (libflite.so) - force-ensure, JNA needs it
+    flite = natives_dir / "libflite.so"
+    if not flite.exists():
+        ann("warning", "libflite missing", "downloading text2speech natives directly")
+        try:
+            import zipfile as _zip2
+            import io as _io
+            ndata = fetch("https://libraries.minecraft.net/com/mojang/text2speech/"
+                          "1.17.9/text2speech-1.17.9-natives-linux.jar")
+            with _zip2.ZipFile(_io.BytesIO(ndata)) as nz:
+                for entry in nz.namelist():
+                    if entry.endswith(".so"):
+                        (natives_dir / pathlib.Path(entry).name).write_bytes(nz.read(entry))
+        except Exception as e:  # noqa: BLE001
+            ann("error", "flite download failed", str(e)[:250])
+    names = sorted(p.name for p in natives_dir.iterdir()) if natives_dir.exists() else []
+    ann("notice", "natives dir contents", f"{len(names)} files, flite={'libflite.so' in names}: {names[:10]}")
     if not any(a.startswith("-Djava.library.path=") for a in jvm_args):
         jvm_args.append(f"-Djava.library.path={natives_dir}")
         ann("notice", "java.library.path added", str(natives_dir))
+    if not any(a.startswith("-Djna.library.path=") for a in jvm_args):
+        jvm_args.append(f"-Djna.library.path={natives_dir}")
     has_cp_placeholder = any("${classpath}" in str(x) for x in jvm_tpl)
     if unknown:
         ann("warning", "unknown placeholders", ", ".join(sorted(unknown)))
