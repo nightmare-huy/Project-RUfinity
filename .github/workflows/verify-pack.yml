@@ -1,0 +1,246 @@
+name: Verify RU pack (in-game boot)
+
+# Три проверки в GitHub Actions:
+#  1) validate-pack — структура пака и покрытие ключей из SNBT сборки
+#  2) boot-server  — реальный запуск Minecraft 1.20.1 Forge dedicated server
+#                    с FTB Quests 2001.4.22 и квестами Project Infinity
+#  3) boot-client  — реальный запуск клиента игры (Xvfb + PrismLauncher,
+#                    офлайн-аккаунт), русский ресурс-пак включён, скриншот меню
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "pack.mcmeta"
+      - "assets/**"
+      - ".github/**"
+  pull_request:
+    paths:
+      - "pack.mcmeta"
+      - "assets/**"
+      - ".github/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-pack-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate-pack:
+    name: Validate pack structure and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout RU pack repo
+        uses: actions/checkout@v4
+
+      - name: Checkout upstream quests (sparse)
+        uses: actions/checkout@v4
+        with:
+          repository: BOLTMAGIC/Project-Infinity-0.1
+          path: upstream
+          sparse-checkout: |
+            config/ftbquests
+            kubejs/assets/ftbquestlocalizer/lang
+          sparse-checkout-cone-mode: false
+
+      - name: Validate pack.mcmeta, ru_ru.json and SNBT coverage
+        run: |
+          python3 .github/scripts/validate_pack.py \
+            --pack-dir . \
+            --upstream-quests upstream/config/ftbquests/quests \
+            --en-lang upstream/kubejs/assets/ftbquestlocalizer/lang/en_us.json
+
+  boot-server:
+    name: Boot Minecraft Forge server with FTB Quests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: validate-pack
+    steps:
+      - name: Checkout RU pack repo
+        uses: actions/checkout@v4
+
+      - name: Checkout upstream quests (sparse)
+        uses: actions/checkout@v4
+        with:
+          repository: BOLTMAGIC/Project-Infinity-0.1
+          path: upstream
+          sparse-checkout: |
+            config/ftbquests
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Forge 1.20.1 dedicated server
+        run: |
+          curl -fL -o forge-installer.jar \
+            https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.2.0/forge-1.20.1-47.2.0-installer.jar
+          java -jar forge-installer.jar --installServer server
+          ls server
+
+      - name: Install mods, quests and RU pack
+        run: |
+          python3 .github/scripts/fetch_mods.py --out server/mods
+          mkdir -p server/config/ftbquests
+          cp -r upstream/config/ftbquests/quests server/config/ftbquests/quests
+          mkdir -p server/resourcepacks/ProjectInfinityRU
+          cp pack.mcmeta server/resourcepacks/ProjectInfinityRU/
+          cp -r assets server/resourcepacks/ProjectInfinityRU/
+          printf 'eula=true\n' > server/eula.txt
+          printf -- '-Xmx2G\n-Xms512M\n' > server/user_jvm_args.txt
+          cat > server/server.properties <<'EOF'
+          online-mode=false
+          level-name=world
+          gamemode=creative
+          difficulty=peaceful
+          spawn-protection=0
+          max-players=2
+          motd=RU pack CI test
+          EOF
+          echo "--- mods ---"; ls -la server/mods
+          echo "--- quest files ---"; ls server/config/ftbquests/quests/chapters | head -20
+
+      - name: Boot server, run console command, stop cleanly
+        run: |
+          python3 .github/scripts/run_server_check.py \
+            --dir server --log server-check.log --timeout 420
+
+      - name: Upload server logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: server-logs
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            server-check.log
+            server/logs/latest.log
+            server/logs/debug.log
+
+  boot-client:
+    name: Boot Minecraft client headless (Xvfb + Prism)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: validate-pack
+    steps:
+      - name: Checkout RU pack repo
+        uses: actions/checkout@v4
+
+      - name: Checkout upstream quests (sparse)
+        uses: actions/checkout@v4
+        with:
+          repository: BOLTMAGIC/Project-Infinity-0.1
+          path: upstream
+          sparse-checkout: |
+            config/ftbquests
+          sparse-checkout-cone-mode: false
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Xvfb and screenshot tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb scrot libgbm1 libegl1 libxkbcommon0 libpulse0 fonts-dejavu-core
+
+      - name: Fetch mods and build Prism instance with RU pack enabled
+        run: |
+          mkdir -p build/mods
+          python3 .github/scripts/fetch_mods.py --out build/mods
+          python3 .github/scripts/build_client_instance.py \
+            --mods-dir build/mods \
+            --quests-dir upstream/config/ftbquests/quests \
+            --pack-dir . \
+            --out build/ProjectInfinityRU.zip
+
+      - name: Download and extract PrismLauncher
+        run: |
+          curl -fL -o PrismLauncher.AppImage \
+            https://github.com/PrismLauncher/PrismLauncher/releases/download/12.0.0/PrismLauncher-Linux-x86_64.AppImage
+          chmod +x PrismLauncher.AppImage
+          ./PrismLauncher.AppImage --appimage-extract > prism-extract.log 2>&1
+          ls squashfs-root | head -20
+          test -x squashfs-root/AppRun
+
+      - name: Import instance, launch client offline, take screenshots
+        run: |
+          set -x
+          export DISPLAY=:99
+          Xvfb :99 -screen 0 1280x720x24 > xvfb.log 2>&1 &
+          echo $! > xvfb.pid
+          sleep 2
+          PRISM_DIR="$PWD/prism-data"
+          mkdir -p "$PRISM_DIR"
+          BIN="$PWD/squashfs-root/AppRun"
+          "$BIN" --help > prism-help.txt 2>&1 || true
+          "$BIN" --dir "$PRISM_DIR" --import "$PWD/build/ProjectInfinityRU.zip"
+          echo "--- instances ---"
+          find "$PRISM_DIR/instances" -maxdepth 2 2>/dev/null | head -50 || true
+          INSTANCE="$(find "$PRISM_DIR/instances" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n1 | xargs -r basename)"
+          echo "INSTANCE=$INSTANCE"
+          test -n "$INSTANCE"
+          timeout -k 15 780 "$BIN" --dir "$PRISM_DIR" --launch "$INSTANCE" --offline CiTester > prism-launch.log 2>&1 &
+          echo $! > prism.pid
+          LOG=""
+          for i in $(seq 1 72); do
+            sleep 10
+            CAND="$(find "$PRISM_DIR/instances" -path '*/minecraft/logs/latest.log' 2>/dev/null | head -n1)"
+            if [ -n "$CAND" ]; then LOG="$CAND"; fi
+            if [ -n "$LOG" ] && grep -q "Sound engine started" "$LOG"; then
+              echo "main menu reached (log: $LOG)"
+              break
+            fi
+            if ! kill -0 "$(cat prism.pid)" 2>/dev/null; then
+              echo "launcher process exited early"
+              break
+            fi
+          done
+          echo "LOG=$LOG"
+          if [ -n "$LOG" ]; then
+            tail -n 80 "$LOG" || true
+            cp "$LOG" client-latest.log || true
+          fi
+          scrot -o client-menu.png || true
+          sleep 3
+          scrot -o client-menu-2.png || true
+          ls -la *.png 2>/dev/null || true
+          pkill -f prismlauncher || true
+          pkill -f BootstrapLauncher || true
+          sleep 5
+          pkill -9 -f prismlauncher || true
+          pkill -9 -f BootstrapLauncher || true
+          kill "$(cat xvfb.pid)" 2>/dev/null || true
+          exit 0
+
+      - name: Verify client boot from log and screenshots
+        run: |
+          LOG="$(find prism-data/instances -path '*/minecraft/logs/latest.log' 2>/dev/null | head -n1)"
+          echo "client log: $LOG"
+          python3 .github/scripts/check_client_log.py \
+            --log "$LOG" \
+            --screenshot client-menu.png client-menu-2.png
+
+      - name: Upload client artifacts (screenshots and logs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-boot
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            client-menu.png
+            client-menu-2.png
+            client-latest.log
+            prism-launch.log
+            prism-help.txt
+            prism-data/instances/*/minecraft/logs/latest.log
+            prism-data/instances/*/minecraft/crash-reports/*.txt
