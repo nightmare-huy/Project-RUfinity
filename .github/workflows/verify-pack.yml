@@ -4,9 +4,10 @@ name: Verify RU pack (in-game boot)
 #  1) validate-pack — структура пака и покрытие ключей из SNBT сборки
 #  2) boot-server  — реальный запуск Minecraft 1.20.1 Forge dedicated server
 #                    с FTB Quests 2001.4.22, патченными SNBT-квестами сборки
-#  3) boot-client  — реальный запуск клиента игры (Xvfb + PrismLauncher,
-#                    офлайн-аккаунт), kubejs-оверлей + SNBT-патч + ресурс-пак;
-#                    kubejs-скрипт RUCHECK логирует живые I18n.get() значения
+#  3) boot-client  — реальный запуск КЛИЕНТА игры напрямую через
+#                    BootstrapLauncher от Forge-установщика (без GUI-лаунчера),
+#                    kubejs-оверлей + SNBT-патч + ресурс-пак; kubejs-скрипт
+#                    RUCHECK логирует живые I18n.get() значения в latest.log
 
 on:
   workflow_dispatch:
@@ -111,9 +112,6 @@ jobs:
           EOF
           echo "--- mods ---"; ls -la server/mods
           echo "--- quest files ---"; ls server/config/ftbquests/quests/chapters | head -20
-          echo "--- patched chapter check ---"
-          grep -c "ftbquests.chapter.functional_storage.quest25.description3" \
-            server/config/ftbquests/quests/chapters/functional_storage.snbt || true
 
       - name: Boot server, run console command, stop cleanly
         run: |
@@ -134,7 +132,7 @@ jobs:
             server/logs/debug.log
 
   boot-client:
-    name: Boot Minecraft client headless (Xvfb + Prism)
+    name: Boot Minecraft client headless (direct BootstrapLauncher)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     needs: validate-pack
@@ -160,9 +158,9 @@ jobs:
       - name: Install Xvfb and screenshot tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb scrot tesseract-ocr libgbm1 libegl1 libxkbcommon0 libpulse0 fonts-dejavu-core libgl1-mesa-dri libglx-mesa0
+          sudo apt-get install -y -qq xvfb scrot libgbm1 libegl1 libxkbcommon0 libpulse0 fonts-dejavu-core libgl1-mesa-dri libglx-mesa0
 
-      - name: Fetch mods and build Prism instance (overlay + SNBT + pack)
+      - name: Fetch mods and build instance (overlay + SNBT + pack)
         run: |
           set -o pipefail
           mkdir -p build/mods
@@ -175,141 +173,39 @@ jobs:
             --kubejs-overlay Project-Infinity-0.1-RU-kubejs-overlay.zip \
             --rucheck-script .github/scripts/ru_check.js \
             --out build/ProjectInfinityRU.zip
+          mkdir -p build/instance
+          unzip -q -o build/ProjectInfinityRU.zip -d build/instance
+          find build/instance -maxdepth 3 | head -30
 
-      - name: Download and extract PrismLauncher
+      - name: Install Forge 1.20.1 client libraries
         run: |
-          curl -fL -o PrismLauncher.AppImage \
-            https://github.com/PrismLauncher/PrismLauncher/releases/download/12.0.0/PrismLauncher-Linux-x86_64.AppImage
-          chmod +x PrismLauncher.AppImage
-          ./PrismLauncher.AppImage --appimage-extract > prism-extract.log 2>&1
-          ls squashfs-root | head -20
-          test -x squashfs-root/AppRun
+          curl -fL -o forge-installer.jar \
+            https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar
+          java -jar forge-installer.jar --installClient build/forge-client
+          echo "--- forge-client top ---"; ls build/forge-client
+          echo "--- libraries count ---"; find build/forge-client/libraries -name "*.jar" | wc -l
+          find build/forge-client/libraries -name "*.json" | head -10
 
-      - name: Import instance, launch client offline, wait for RUCHECK
+      - name: Start Xvfb, launch client directly, wait for menu + RUCHECK
         run: |
-          set -x
+          set -o pipefail
           export DISPLAY=:99
+          export LIBGL_ALWAYS_SOFTWARE=1
           Xvfb :99 -screen 0 1280x720x24 > xvfb.log 2>&1 &
           echo $! > xvfb.pid
           sleep 2
-          PRISM_DIR="$PWD/prism-data"
-          mkdir -p "$PRISM_DIR"
-          BIN="$PWD/squashfs-root/AppRun"
-          # Seed Prism config BEFORE first run: JavaPath avoids the first-run
-          # Java wizard blocking --launch in a GUI dialog nobody can click.
-          mkdir -p "$PRISM_DIR/logs"
-          cat > "$PRISM_DIR/prismlauncher.cfg" <<'EOF'
-          [General]
-          JavaPath=/usr/lib/jvm/java-17-openjdk-amd64/bin/java
-          JavaArchitecture=64
-          JavaVersion=17
-          OverrideJavaLocation=true
-          ShowConsole=true
-          AutoCloseConsole=false
-          EOF
-          cat "$PRISM_DIR/prismlauncher.cfg"
-          # Prism scans /usr/lib/jvm for Java; setup-java puts Temurin elsewhere.
-          java -version 2>&1 | head -1 | sed 's/^/::notice title=java-version::/' || true
-          echo "::notice title=JAVA_HOME::${JAVA_HOME:-unset}"
-          if [ -n "$JAVA_HOME" ] && [ ! -e /usr/lib/jvm/java-17-openjdk-amd64 ]; then
-            sudo ln -s "$JAVA_HOME" /usr/lib/jvm/java-17-openjdk-amd64 || true
-          fi
-          ls /usr/lib/jvm 2>/dev/null | while IFS= read -r l; do echo "::notice title=jvm-dir::$l"; done
-          "$BIN" --help > prism-help.txt 2>&1 || true
-          grep -i -A1 -B1 "offline" prism-help.txt | head -12 | while IFS= read -r l; do echo "::error title=prism-help-offline::$(echo "$l" | cut -c1-250)"; done
-          grep -E "\-\-launch|\-\-profile|\-\-world|\-\-server" prism-help.txt | head -6 | while IFS= read -r l; do echo "::error title=prism-help-launch::$(echo "$l" | cut -c1-250)"; done
-          # Manual instance layout (same result as --import, but deterministic
-          # and cannot hang on Prism meta/icon downloads):
-          INSTANCE="ProjectInfinityRU"
-          mkdir -p "$PRISM_DIR/instances/$INSTANCE"
-          unzip -q -o "$PWD/build/ProjectInfinityRU.zip" -d "$PRISM_DIR/instances/$INSTANCE"
-          echo "--- instances ---"
-          find "$PRISM_DIR/instances" -maxdepth 2 2>/dev/null | head -50 || true
-          echo "INSTANCE=$INSTANCE"
-          test -f "$PRISM_DIR/instances/$INSTANCE/mmc-pack.json"
-          OFFLINE_ARG="--offline CiTester"
-          if grep -q -- "--offline=" prism-help.txt; then OFFLINE_ARG="--offline=CiTester";
-          elif grep -qE "(^|[[:space:]])-o([[:space:]]|,)" prism-help.txt; then OFFLINE_ARG="-o CiTester";
-          elif ! grep -qi "offline" prism-help.txt; then OFFLINE_ARG=""; fi
-          echo "::error title=launch cmd::prismlauncher --launch $INSTANCE [$OFFLINE_ARG]"
-          LIBGL_ALWAYS_SOFTWARE=1 timeout -k 15 1500 "$BIN" --dir "$PRISM_DIR" --launch "$INSTANCE" $OFFLINE_ARG > prism-launch.log 2>&1 &
-          echo $! > prism.pid
-          MENU=0; PROBE=0; LOG=""
-          for i in $(seq 1 120); do
-            sleep 10
-            CAND="$(find "$PRISM_DIR/instances" -path '*/minecraft/logs/latest.log' 2>/dev/null | head -n1)"
-            if [ -n "$CAND" ]; then LOG="$CAND"; fi
-            if [ -n "$LOG" ] && [ "$MENU" = 0 ] && grep -q "Sound engine started" "$LOG"; then
-              MENU=1; echo "main menu reached at iter $i"
-            fi
-            if [ -n "$LOG" ] && grep -q "RUCHECK|t" "$LOG"; then
-              PROBE=1; echo "RUCHECK probe dumps seen at iter $i"
-              # wait a bit more so later dumps (t1..t7) also land
-              sleep 30
-              break
-            fi
-            if [ -n "$LOG" ] && grep -qE "ModLoadingException|Missing or unsupported mandatory dependencies|Failed to create mod instance" "$LOG"; then
-              echo "fatal mod-loading error seen at iter $i, stopping early"
-              grep -E "ModLoadingException|Missing or unsupported|ModSorter" "$LOG" | head -5 || true
-              break
-            fi
-            if [ $((i % 6)) = 0 ] && [ -n "$LOG" ]; then
-              echo "--- iter $i log tail ---"; tail -n 5 "$LOG" || true
-            fi
-            if ! kill -0 "$(cat prism.pid)" 2>/dev/null; then
-              echo "launcher process exited early at iter $i"
-              echo "::error title=prism exited early::iter $i"
-              grep -iE "error|failed|exception|unable|java|launch|instance" prism-launch.log 2>/dev/null | head -15 | while IFS= read -r l; do echo "::error title=prism-launch::$(echo "$l" | cut -c1-300)"; done
-              tail -n 10 prism-launch.log 2>/dev/null | while IFS= read -r l; do echo "::error title=prism-launch-tail::$(echo "$l" | cut -c1-300)"; done
-              PLOG="$(ls -t prism-data/logs/*.log 2>/dev/null | head -n1)"
-              echo "::error title=prism own log::${PLOG:-none}"
-              [ -n "$PLOG" ] && grep -iE "error|failed|launch|instance|java|download|exception" "$PLOG" 2>/dev/null | head -15 | while IFS= read -r l; do echo "::error title=prism-log::$(echo "$l" | cut -c1-300)"; done
-              break
-            fi
-          done
-          echo "LOG=$LOG MENU=$MENU PROBE=$PROBE"
-          if [ -n "$LOG" ]; then
-            grep "RUCHECK" "$LOG" | head -60 || true
-            tail -n 80 "$LOG" || true
-            cp "$LOG" client-latest.log || true
-          fi
-          scrot -o client-menu.png || true
-          sleep 3
-          scrot -o client-menu-2.png || true
-          echo "::error title=screenshot-ocr-start::menu screenshot text:"
-          tesseract client-menu.png stdout 2>/dev/null | head -15 | while IFS= read -r l; do
-            [ -n "$l" ] && echo "::error title=screenshot-ocr::$(echo "$l" | cut -c1-250)"
-          done
+          python3 -u .github/scripts/run_client.py \
+            --forge-dir build/forge-client \
+            --game-dir build/instance/minecraft \
+            --timeout 900 2>&1 | tee client-run.log
+          echo "run_client exit: ${PIPESTATUS[0]}"
           ls -la *.png 2>/dev/null || true
-          pkill -f prismlauncher || true
-          pkill -f BootstrapLauncher || true
-          sleep 5
-          pkill -9 -f prismlauncher || true
-          pkill -9 -f BootstrapLauncher || true
           kill "$(cat xvfb.pid)" 2>/dev/null || true
-          exit 0
 
       - name: Verify client boot, RUCHECK values and screenshots
         run: |
-          LOG="$(find prism-data -name latest.log 2>/dev/null | head -n1)"
-          echo "client log: $LOG"
-          if [ -z "$LOG" ]; then
-            echo "::error title=client log not found::no latest.log under prism-data; instance tree:"
-            find prism-data/instances -maxdepth 3 2>/dev/null | head -30 || true
-            echo "--- prism-launch.log grep ---"
-            grep -iE "error|failed|exception|unable|java|launch|instance|download" prism-launch.log 2>/dev/null | head -25 || true
-            tail -n 30 prism-launch.log 2>/dev/null || true
-            grep -iE "error|failed|exception|unable|java|launch|instance|download" prism-launch.log 2>/dev/null | head -15 | while IFS= read -r l; do
-              echo "::error title=prism-launch::$(echo "$l" | cut -c1-300)"
-            done
-            PLOG="$(ls -t prism-data/logs/*.log 2>/dev/null | head -n1)"
-            echo "::error title=prism own log::${PLOG:-none}"
-            [ -n "$PLOG" ] && grep -iE "error|failed|launch|instance|java|download|exception" "$PLOG" 2>/dev/null | head -20 | while IFS= read -r l; do
-              echo "::error title=prism-log::$(echo "$l" | cut -c1-300)"
-            done
-          fi
           python3 .github/scripts/check_client_log.py \
-            --log "$LOG" \
+            --log build/instance/minecraft/logs/latest.log \
             --pack-ru assets/ftbquests/lang/ru_ru.json \
             --screenshot client-menu.png client-menu-2.png
 
@@ -322,12 +218,8 @@ jobs:
           retention-days: 14
           path: |
             fetch-mods.log
+            client-run.log
             client-menu.png
             client-menu-2.png
-            client-latest.log
-            prism-launch.log
-            prism-help.txt
-            prism-data/instances/*/minecraft/logs/latest.log
-            prism-data/instances/*/minecraft/crash-reports/*.txt
-            prism-data/logs/*.log
-            prism-data/prismlauncher.cfg
+            build/instance/minecraft/logs/latest.log
+            build/instance/minecraft/crash-reports/*.txt

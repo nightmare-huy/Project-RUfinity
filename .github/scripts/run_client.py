@@ -1,0 +1,299 @@
+#!/usr/bin/env python3
+"""Launch the Minecraft 1.20.1 Forge CLIENT directly (no launcher GUI).
+
+Uses the Forge installer output (libraries/ + version json) the same way
+real launchers do: builds classpath from libraries/, substitutes the
+${...} placeholders in the version json arguments, downloads vanilla
+assets, starts BootstrapLauncher under Xvfb, waits for the main menu and
+for RUCHECK probe dumps in logs/latest.log, takes screenshots with scrot,
+then stops the game.
+
+Exit 0 iff main menu reached AND a post-init RUCHECK dump was logged.
+Findings are emitted as GitHub annotations (::error::/::notice::).
+"""
+import argparse
+import concurrent.futures
+import json
+import os
+import pathlib
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+UA = {"User-Agent": "Project-RUfinity-CI/1.0"}
+
+
+def ann(kind, title, msg):
+    msg = str(msg).replace('%', '%25').replace('\r', ' ').replace('\n', ' ')[:900]
+    title = str(title).replace('%', '%25').replace('\r', ' ').replace('\n', ' ')[:200]
+    print(f"::{kind} title={title}::{msg}", flush=True)
+
+
+def fetch(url, dest=None, timeout=120):
+    req = urllib.request.Request(url, headers=UA)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = r.read()
+    if dest is not None:
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(data)
+    return data
+
+
+def download_assets(game_dir: pathlib.Path):
+    assets = game_dir / "assets"
+    index_path = assets / "indexes" / "1.20.1.json"
+    if not index_path.exists():
+        print("downloading vanilla asset index...", flush=True)
+        manifest = json.loads(fetch(
+            "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"))
+        ver = next(v for v in manifest["versions"] if v["id"] == "1.20.1")
+        vdata = json.loads(fetch(ver["url"]))
+        fetch(vdata["assetIndex"]["url"], index_path)
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    objects = index["objects"]
+    todo = []
+    for name, o in objects.items():
+        h = o["hash"]
+        p = assets / "objects" / h[:2] / h
+        if not p.exists() or p.stat().st_size != o.get("size"):
+            todo.append((f"https://resources.download.minecraft.net/{h[:2]}/{h}", p))
+    print(f"assets: {len(objects)} objects, {len(todo)} to download", flush=True)
+    ann("notice", "assets", f"{len(objects)} objects, {len(todo)} to download")
+
+    def dl(item):
+        url, p = item
+        try:
+            fetch(url, p, timeout=60)
+            return None
+        except Exception as e:  # noqa: BLE001
+            return f"{url}: {e}"
+
+    done = 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=24) as ex:
+        for err in ex.map(dl, todo):
+            done += 1
+            if done % 500 == 0:
+                print(f"  assets {done}/{len(todo)}", flush=True)
+            if err:
+                ann("warning", "asset download failed", err)
+    print("assets done", flush=True)
+
+
+def rule_allows(entry):
+    rules = entry.get("rules")
+    if not rules:
+        return True
+    allowed = False
+    for r in rules:
+        if "os" in r:
+            continue  # approximate: include os-specific args (linux runner)
+        if r.get("action") == "allow":
+            allowed = True
+        elif r.get("action") == "disallow":
+            return False
+    return allowed
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--forge-dir", required=True, help="Forge installClient output dir")
+    ap.add_argument("--game-dir", required=True, help="instance minecraft dir")
+    ap.add_argument("--timeout", type=int, default=600)
+    ap.add_argument("--username", default="CiTester")
+    ap.add_argument("--skip-assets", action="store_true")
+    args = ap.parse_args()
+
+    forge_dir = pathlib.Path(args.forge_dir)
+    game_dir = pathlib.Path(args.game_dir).resolve()
+    libs_dir = forge_dir / "libraries"
+    if not libs_dir.exists():
+        ann("error", "forge libraries missing", f"{libs_dir} not found")
+        print(f"FAIL: {libs_dir} not found; forge dir listing:")
+        for p in sorted(forge_dir.rglob("*"))[:40]:
+            print("  ", p)
+        return 1
+
+    # version json produced by the Forge installer
+    cands = [p for p in libs_dir.rglob("*.json")
+             if "forge" in p.name and "1.20.1" in str(p)]
+    if not cands:
+        cands = sorted(libs_dir.rglob("*.json"))
+    if not cands:
+        ann("error", "version json missing", "no json under libraries/")
+        return 1
+    vjson_path = cands[0]
+    vdata = json.loads(vjson_path.read_text(encoding="utf-8"))
+    ann("notice", "version json", str(vjson_path.relative_to(forge_dir)))
+    main_class = vdata.get("mainClass", "cpw.mods.bootstraplauncher.BootstrapLauncher")
+    arguments = vdata.get("arguments", {})
+    jvm_tpl = arguments.get("jvm", [])
+    game_tpl = arguments.get("game", [])
+    ann("notice", "launch target",
+        " ".join(game_tpl[max(0, i - 1):i + 2]) if "--launchTarget" in game_tpl
+        else "(no --launchTarget in game args)")
+
+    jars = sorted(str(p) for p in libs_dir.rglob("*.jar"))
+    classpath = os.pathsep.join(jars)
+    ann("notice", "classpath jars", f"{len(jars)} jars")
+    for probe in ("client-1.20.1", "forge-1.20.1-47", "1.20.1-client"):
+        hits = [j for j in jars if probe in j][:3]
+        if hits:
+            ann("notice", f"jar probe {probe}", "; ".join(hits))
+
+    natives_dir = game_dir / "natives"
+    natives_dir.mkdir(parents=True, exist_ok=True)
+    unknown = set()
+
+    subs = {
+        "${classpath}": classpath,
+        "${natives_directory}": str(natives_dir),
+        "${game_directory}": str(game_dir),
+        "${assets_root}": str(game_dir / "assets"),
+        "${asset_index_name}": "1.20.1",
+        "${auth_player_name}": args.username,
+        "${auth_uuid}": "123e4567-e89b-12d3-a456-426614174000",
+        "${auth_access_token}": "0",
+        "${clientid}": "0",
+        "${xhuid}": "0",
+        "${user_type}": "legacy",
+        "${version_name}": "1.20.1-forge",
+        "${version_type}": "release",
+        "${resolution_width}": "1280",
+        "${resolution_height}": "720",
+        "${launcher_name}": "Project-RUfinity-CI",
+        "${launcher_version}": "1",
+        "${game_assets}": str(game_dir / "assets" / "virtual" / "legacy"),
+    }
+
+    def subst(s):
+        if not isinstance(s, str):
+            return s
+        for k, v in subs.items():
+            s = s.replace(k, v)
+        for m in re.findall(r"\$\{[^}]+\}", s):
+            unknown.add(m)
+            s = s.replace(m, "")
+        return s
+
+    def expand(tpl):
+        out = []
+        for e in tpl:
+            if isinstance(e, dict):
+                if rule_allows(e):
+                    out += [subst(x) for x in e.get("value", [])]
+            else:
+                out.append(subst(e))
+        return out
+
+    jvm_args = expand(jvm_tpl)
+    game_args = expand(game_tpl)
+    has_cp_placeholder = any("${classpath}" in str(x) for x in jvm_tpl)
+    if unknown:
+        ann("warning", "unknown placeholders", ", ".join(sorted(unknown)))
+
+    # vanilla assets are normally downloaded by launchers
+    if not args.skip_assets:
+        download_assets(game_dir)
+
+    java_bin = os.path.join(os.environ.get("JAVA_HOME", ""), "bin", "java") \
+        if os.environ.get("JAVA_HOME") else "java"
+    cmd = [java_bin, "-Xmx1536M"]
+    cmd += jvm_args
+    if not has_cp_placeholder:
+        cmd += ["-cp", classpath]
+    cmd += [main_class] + game_args
+    ann("notice", "client cmd head", " ".join(cmd[:12]))
+    print("CMD:", " ".join(cmd[:20]), "...", flush=True)
+
+    env = dict(os.environ)
+    env.setdefault("LIBGL_ALWAYS_SOFTWARE", "1")
+    proc = subprocess.Popen(cmd, cwd=game_dir, env=env,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, bufsize=1, start_new_session=True)
+    out_lines = []
+
+    def reader():
+        for line in proc.stdout:
+            out_lines.append(line)
+            sys.stdout.write(line)
+            sys.stdout.flush()
+
+    t = threading.Thread(target=reader, daemon=True)
+    t.start()
+
+    log_path = game_dir / "logs" / "latest.log"
+    menu = probe = False
+    fatal = False
+    shot1 = shot2 = False
+    deadline = time.time() + args.timeout
+    while time.time() < deadline:
+        time.sleep(5)
+        txt = ""
+        if log_path.exists():
+            try:
+                txt = log_path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                txt = ""
+        if not menu and "Sound engine started" in txt:
+            menu = True
+            print("MENU reached", flush=True)
+            ann("notice", "client menu", "Sound engine started seen")
+            if subprocess.run(["which", "scrot"], capture_output=True).returncode == 0:
+                subprocess.run(["scrot", "-o", "client-menu.png"],
+                               capture_output=True)
+                shot1 = pathlib.Path("client-menu.png").exists()
+        if not probe and "RUCHECK|t" in txt:
+            probe = True
+            print("RUCHECK probe seen", flush=True)
+            time.sleep(20)  # let later dumps land
+            txt = log_path.read_text(encoding="utf-8", errors="replace")
+            if subprocess.run(["which", "scrot"], capture_output=True).returncode == 0:
+                subprocess.run(["scrot", "-o", "client-menu-2.png"],
+                               capture_output=True)
+                shot2 = pathlib.Path("client-menu-2.png").exists()
+            break
+        if re.search(r"ModLoadingException|Missing or unsupported mandatory|Has crashed", txt):
+            fatal = True
+            print("FATAL mod error in latest.log", flush=True)
+            break
+        if proc.poll() is not None:
+            print(f"game process exited early rc={proc.returncode}", flush=True)
+            break
+
+    # stop the game
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+        proc.wait(timeout=20)
+    except Exception:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except Exception:
+            pass
+    time.sleep(1)
+
+    logtxt = log_path.read_text(encoding="utf-8", errors="replace") \
+        if log_path.exists() else ""
+    rcc = [l for l in logtxt.splitlines() if "RUCHECK|" in l]
+    ann("notice", "RUCHECK lines count", f"{len(rcc)}")
+    for l in rcc[:4]:
+        ann("notice", "RUCHECK sample", l.strip()[:250])
+    exc = [l.strip() for l in (out_lines + logtxt.splitlines())
+           if re.search(r"Exception|Caused by:|ERROR.*(Mod|mod)", l)]
+    for l in exc[:5]:
+        ann("error", "client error line", l[:300])
+    ann("notice", "screenshots", f"menu.png={shot1} menu-2.png={shot2}")
+    print(f"menu={menu} probe={probe} fatal={fatal}", flush=True)
+    if menu and probe:
+        print("CLIENT RUN OK")
+        return 0
+    ann("error", "client run failed",
+        f"menu={menu} probe={probe} fatal={fatal} rc={proc.returncode}")
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
