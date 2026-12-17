@@ -56,7 +56,10 @@ def pick_jar_from_listing(dir_url: str, artifact: str) -> str:
             names.append(name)
     if not names:
         raise SystemExit(f"no jar found in listing {dir_url}; hrefs={hrefs[:10]} body[:300]={body[:300]!r}")
-    names.sort(key=lambda n: (artifact not in n, len(n)))
+    print(f"  listing {dir_url}: jars={names}", flush=True)
+    def score(n):
+        return (0 if "-forge" in n else 1 if artifact in n else 2, len(n))
+    names.sort(key=score)
     return names[0]
 
 
@@ -93,6 +96,13 @@ def main() -> int:
     out = pathlib.Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
 
+    for cand in ("ftb-quests-forge-mc1.20.1", "ftb-quests-forge",
+                 "ftb-quests-mc1.20.1", "ftb-library-forge-mc1.20.1"):
+        url = f"{FTB_MAVEN}/{cand}/maven-metadata.xml"
+        proc = subprocess.run(["curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}",
+                               "-A", UA, url], capture_output=True, text=True, timeout=120)
+        print(f"probe {url} -> HTTP:{(proc.stdout or '').strip()}", flush=True)
+
     # FTB Quests: pinned version from the Project Infinity modpack
     download_maven_jar(FTB_MAVEN, "", "ftb-quests",
                        args.ftbquests_version, out)
@@ -112,9 +122,17 @@ def main() -> int:
     print(f"Architectury metadata: {len(all_arch)} versions; "
           f"containing '1.20': {[v for v in all_arch if '1.20' in v][-15:]}; "
           f"last 15: {all_arch[-15:]}", flush=True)
-    arch_versions = [v for v in all_arch if "+1.20.1" in v and "SNAPSHOT" not in v]
+    def vkey(v):
+        parts = []
+        for tok in re.split(r"[.+\-]", v):
+            parts.append((0, int(tok)) if tok.isdigit() else (1, tok))
+        return parts
+    arch_versions = sorted(
+        [v for v in all_arch if v.startswith("9.") and "SNAPSHOT" not in v],
+        key=vkey)
+    print(f"Architectury 9.x candidates (top 10): {arch_versions[-10:]}", flush=True)
     if not arch_versions:
-        raise SystemExit("no +1.20.1 versions in Architectury metadata")
+        raise SystemExit("no 9.x versions in Architectury metadata")
     download_maven_jar(ARCH_MAVEN, "", "architectury-forge",
                        arch_versions[-1], out)
 
